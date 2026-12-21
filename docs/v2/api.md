@@ -50,6 +50,18 @@ Route is absolute (`/api/ingredients/search`), not prefixed with `api/recipes`. 
 **Delegates to:** `IRecipeService.SearchIngredientsAsync(query, limit)`  
 **Called by:** `RecipeAppService.SearchIngredientsAsync(string query, int limit)` (client)
 
+#### `GET /api/ingredients` → `Task<ActionResult<List<IngredientDto>>> GetAllIngredients()`
+Returns all ingredients ordered by name.  
+**Delegates to:** `IRecipeService.GetAllIngredientsAsync()`  
+**Called by:** `RecipeAppService.GetAllIngredientsAsync()` (client) — used by `IngredientRegistry.razor`
+
+#### `POST /api/ingredients/consolidate` → `Task<ActionResult> ConsolidateIngredients(ConsolidateIngredientsRequest request)`
+Merges one or more duplicate ingredient records into a single canonical record. All `RecipeIngredient` rows that referenced the merged ids are re-pointed to `KeepId`, then the merged ingredient records are deleted.  
+Returns `204 No Content` on success, `404 Not Found` if the keep ingredient does not exist, `400 Bad Request` for invalid input.  
+**Request body:** `ConsolidateIngredientsRequest` — `{ KeepId: int, MergeIds: int[] }`  
+**Delegates to:** `IRecipeService.ConsolidateIngredientsAsync(keepId, mergeIds)`  
+**Called by:** `RecipeAppService.ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)` (client) — triggered from `IngredientRegistry.razor`
+
 ---
 
 ## Program.cs

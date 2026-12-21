@@ -151,5 +151,17 @@ Normalizes `searchTerm`, queries `NormalizedName.Contains(normalized)`, orders b
 Returns empty list if DB is down.  
 **Called by:** `RecipeAPIService.SearchIngredientsAsync()` → `RecipesController.SearchIngredients()`
 
+#### `MergeIngredientsAsync(int keepId, List<int> mergeIds, CancellationToken)` → `Task<bool>`
+Consolidates duplicate ingredient records into one:
+1. Validates input — returns `false` if `mergeIds` is empty, `keepId` is in `mergeIds`, or the DB is down.
+2. Loads the keep `Ingredient` entity; returns `false` if not found.
+3. Loads all `RecipeIngredient` rows (with `Ingredient` navigation) whose ingredient id is in `mergeIds`.
+4. Replaces the `Ingredient` navigation reference on each row with the keep ingredient (EF change tracking handles the FK update).
+5. Removes the duplicate `Ingredient` records from the `Ingredients` table.
+6. Saves all changes in one `SaveChangesAsync` call.
+
+Returns `true` on success.  
+**Called by:** `RecipeAPIService.ConsolidateIngredientsAsync()` → `RecipesController.ConsolidateIngredients()`
+
 #### `NormalizeName(string name)` → `string` _(private static)_
 Trims and lowercases the name. Used internally before any name-based query or insert.

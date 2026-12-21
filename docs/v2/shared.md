@@ -133,6 +133,26 @@ DTO for a single tag.
 
 ---
 
+---
+
+### ConsolidateIngredientsRequest
+**File:** `Shared/DTOs/ConsolidateIngredientsRequest.cs`
+
+Request body DTO for the ingredient consolidation endpoint.
+
+| Member | Type | Description |
+|---|---|---|
+| `KeepId` | `int` | The ingredient id to retain |
+| `MergeIds` | `List<int>` | Ingredient ids whose recipe references will be re-pointed to `KeepId`, then deleted |
+
+**Used by:**
+| Consumer | Usage |
+|---|---|
+| `RecipesController.ConsolidateIngredients()` | Deserialized from POST request body |
+| `RecipeAppService.ConsolidateIngredientsAsync()` | Serialized and sent as POST body to `/api/ingredients/consolidate` |
+
+---
+
 ## Wizard Classes
 
 ### RecipeWizardData

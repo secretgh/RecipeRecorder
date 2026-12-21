@@ -23,6 +23,8 @@ The single application-layer contract shared by both the API and the browser cli
 | `UpdateAsync(int id, RecipeDto dto)` | `Task<bool>` | Update an existing recipe; returns `false` if not found |
 | `DeleteAsync(int id)` | `Task<bool>` | Delete a recipe by id; returns `false` if not found |
 | `SearchIngredientsAsync(string query, int limit)` | `Task<List<IngredientDto>>` | Autocomplete ingredient search |
+| `GetAllIngredientsAsync()` | `Task<List<IngredientDto>>` | Fetch all ingredients ordered by name |
+| `ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)` | `Task<bool>` | Merge duplicate ingredients into one; re-points all affected recipes |
 
 **Implemented by:**
 - `RecipeAPIService` — server-side (registered in `API/Program.cs`)
@@ -88,6 +90,14 @@ Checks existence via `IRecipeRepo.GetByIdAsync(id)`, returns `false` if missing.
 Calls `IIngredientRepo.SearchAsync(query, limit)`, maps results to `IngredientDto` list.  
 **Called by:** `RecipesController.SearchIngredients(string query, int limit)`
 
+#### `GetAllIngredientsAsync()` → `Task<List<IngredientDto>>`
+Calls `IIngredientRepo.GetAllAsync()`, maps every result to an `IngredientDto` ordered by name.  
+**Called by:** `RecipesController.GetAllIngredients()`
+
+#### `ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)` → `Task<bool>`
+Delegates to `IIngredientRepo.MergeIngredientsAsync(keepId, mergeIds)`. Returns `true` on success, `false` if the keep ingredient is missing or the DB is unavailable.  
+**Called by:** `RecipesController.ConsolidateIngredients()`
+
 #### `MapToDto(Recipe r)` → `RecipeDto` _(private static)_
 Central mapping helper. Converts a fully-loaded `Recipe` entity (including all navigation properties) to a `RecipeDto`, recursively mapping `RecipeIngredient`, `RecipeStep`, and `RecipeTag` collections.  
 **Called by:** `GetAllAsync()`, `GetByIdAsync()`, `CreateAsync()`
@@ -134,3 +144,13 @@ DELETE `api/recipes/{id}`. Returns `true` if successful.
 #### `SearchIngredientsAsync(string query, int limit)` → `Task<List<IngredientDto>>`
 GET `api/ingredients/search?query={query}&limit={limit}`. Returns matching ingredient DTOs.  
 **API endpoint:** `RecipesController.SearchIngredients()`
+
+#### `GetAllIngredientsAsync()` → `Task<List<IngredientDto>>`
+GET `api/ingredients`. Returns all ingredient DTOs ordered by name.  
+**API endpoint:** `RecipesController.GetAllIngredients()`  
+**Called by:** `IngredientRegistry.razor` on `OnInitializedAsync`
+
+#### `ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)` → `Task<bool>`
+POST `api/ingredients/consolidate` with a `ConsolidateIngredientsRequest` body (`{ KeepId, MergeIds }`). Returns `true` if the response is successful.  
+**API endpoint:** `RecipesController.ConsolidateIngredients()`  
+**Called by:** `IngredientRegistry.razor` on consolidation confirmation

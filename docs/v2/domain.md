@@ -197,6 +197,7 @@ Defines the persistence contract for `Ingredient`, including upsert and search c
 | `DeleteAsync(int id, CancellationToken)` | `Task` | Remove by id |
 | `GetOrCreateAsync(string name, CancellationToken)` | `Task<Ingredient>` | Upsert — returns existing or creates new by normalized name |
 | `SearchAsync(string searchTerm, int maxResults, CancellationToken)` | `Task<List<Ingredient>>` | Autocomplete search by partial normalized name |
+| `MergeIngredientsAsync(int keepId, List<int> mergeIds, CancellationToken)` | `Task<bool>` | Re-points all recipe ingredient references from the merged ids to `keepId`, then deletes the merged records |
 
 **Implemented by:** `IngredientRepo` (Infrastructure)  
 **Used by:** `RecipeAPIService` (Application)

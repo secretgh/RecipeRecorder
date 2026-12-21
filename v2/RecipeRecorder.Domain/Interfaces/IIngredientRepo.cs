@@ -24,5 +24,12 @@ namespace RecipeRecorder.Domain.Interfaces
         /// Autocomplete search for ingredients by partial name.
         /// </summary>
         Task<List<Ingredient>> SearchAsync(string searchTerm, int maxResults = 10, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Merges all listed ingredient ids into the keepId ingredient.
+        /// Updates every RecipeIngredient that references the merged ids to point to keepId,
+        /// then deletes the merged ingredient records.
+        /// </summary>
+        Task<bool> MergeIngredientsAsync(int keepId, List<int> mergeIds, CancellationToken cancellationToken = default);
     }
 }

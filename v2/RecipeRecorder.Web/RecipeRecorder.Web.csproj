@@ -9,16 +9,12 @@
   <ItemGroup>
     <Compile Remove="LegacyService\**" />
     <Compile Remove="LegacyShared\**" />
-    <Compile Remove="Pages\Legacy\**" />
     <Content Remove="LegacyService\**" />
     <Content Remove="LegacyShared\**" />
-    <Content Remove="Pages\Legacy\**" />
     <EmbeddedResource Remove="LegacyService\**" />
     <EmbeddedResource Remove="LegacyShared\**" />
-    <EmbeddedResource Remove="Pages\Legacy\**" />
     <None Remove="LegacyService\**" />
     <None Remove="LegacyShared\**" />
-    <None Remove="Pages\Legacy\**" />
   </ItemGroup>
 
   <ItemGroup>

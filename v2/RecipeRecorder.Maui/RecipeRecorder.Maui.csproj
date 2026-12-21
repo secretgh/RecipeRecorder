@@ -69,8 +69,8 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\..\RecipeRecorder.SharedComponents\RecipeRecorder.SharedComponents.csproj" />
       <ProjectReference Include="..\RecipeRecorder.Application\RecipeRecorder.Application.csproj" />
-      <ProjectReference Include="..\RecipeRecorder.Infrastructure\RecipeRecorder.Infrastructure.csproj" />
       <ProjectReference Include="..\RecipeRecorder.Shared\RecipeRecorder.Shared.csproj" />
     </ItemGroup>
 

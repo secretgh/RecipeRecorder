@@ -49,7 +49,7 @@
                             @for (int i = 0; i < Math.Min(3, RecipeData.WizardSteps.Count); i++)
                             {
                                 <div class="text-muted mt-1">
-                                    @(i + 1). @(RecipeData.WizardSteps[i].Text.Length > 50 ? RecipeData.WizardSteps[i].Text.Substring(0, 50) + "..." : RecipeData.WizardSteps[i].Text)
+                                    @(i + 1). @(RecipeData.WizardSteps[i].Text.Length > 50 ? RecipeData.WizardSteps[i].Text.Substring(0, 50).Replace("#","") + "..." : RecipeData.WizardSteps[i].Text.Replace("#",""))
                                 </div>
                             }
                             @if (RecipeData.WizardSteps.Count > 3)

@@ -57,5 +57,25 @@ namespace RecipeRecorder.API.Controllers
             var ingredients = await _service.SearchIngredientsAsync(query, limit);
             return ingredients; 
         }
+
+        [HttpGet("/api/ingredients")]
+        public async Task<ActionResult<List<IngredientDto>>> GetAllIngredients()
+        {
+            var ingredients = await _service.GetAllIngredientsAsync();
+            return Ok(ingredients);
+        }
+
+        [HttpPost("/api/ingredients/consolidate")]
+        public async Task<ActionResult> ConsolidateIngredients(ConsolidateIngredientsRequest request)
+        {
+            if (request.MergeIds == null || !request.MergeIds.Any())
+                return BadRequest("At least one ingredient id to merge is required.");
+
+            if (request.MergeIds.Contains(request.KeepId))
+                return BadRequest("The keep id cannot also appear in the merge ids list.");
+
+            var success = await _service.ConsolidateIngredientsAsync(request.KeepId, request.MergeIds);
+            return success ? NoContent() : NotFound();
+        }
     }
 }

@@ -1,8 +1,0 @@
-﻿@using RecipeRecorder.Application.Interfaces
-@using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard
-@inject IRecipeService service
-@page "/recipes/create"
-<PageTitle>Create Recipe</PageTitle>
-<h3>Create Recipe Page (WIP)</h3>
-<RecipeWizardRoot OnRecipeSaved="(recipe)=>service.CreateAsync(recipe.Recipe)"/>
-

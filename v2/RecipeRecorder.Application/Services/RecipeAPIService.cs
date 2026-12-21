@@ -114,6 +114,30 @@ namespace RecipeRecorder.Application.Services
                 .ToList();
         }
 
+        public async Task<List<IngredientDto>> GetAllIngredientsAsync()
+        {
+            var results = await _ingredientRepository.GetAllAsync();
+
+            return results
+                .Select(i => new IngredientDto
+                {
+                    Id = i.Id,
+                    IngredientName = i.IngredientName
+                })
+                .ToList();
+        }
+
+        public async Task<bool> ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)
+        {
+            return await _ingredientRepository.MergeIngredientsAsync(keepId, mergeIds);
+        }
+
+        // Import is handled directly by IRecipeImportService via its own controller.
+        // This method should never be called server-side, but we implement it to
+        // satisfy the interface.
+        public Task<ImportedRecipeResult> ImportFromUrlAsync(string url) =>
+            throw new NotSupportedException("ImportFromUrlAsync is not available server-side via IRecipeService. Use IRecipeImportService instead.");
+
 
         // 🔹 Helper to centralize mapping
         private static RecipeDto MapToDto(Recipe r)

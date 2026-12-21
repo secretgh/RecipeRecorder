@@ -1,6 +1,189 @@
-﻿@page "/collections"
-<PageTitle>Recipe Book List</PageTitle>
-<h3>View the Recipe Book (WIP)</h3>
-@code {
+@page "/collections"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@inject IRecipeService service
+@inject NavigationManager nav
 
+<PageTitle>Collections</PageTitle>
+
+<div class="container mt-4 collections-page">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-collection me-2"></i>Collections</h2>
+            <p class="text-muted small mb-0">Recipes grouped by tag.</p>
+        </div>
+        <a href="/recipes/create" class="btn btn-primary">
+            <i class="bi bi-plus-circle me-1"></i>New Recipe
+        </a>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading…</span>
+            </div>
+        </div>
+    }
+    else if (loadError != null)
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle me-2"></i>@loadError
+        </div>
+    }
+    else if (!recipes.Any())
+    {
+        <div class="alert alert-info">
+            No recipes yet.
+            <a href="/recipes/create" class="ms-1">Create your first recipe</a> to start building collections.
+        </div>
+    }
+    else if (!collections.Any())
+    {
+        <div class="alert alert-info">
+            <i class="bi bi-tags me-2"></i>
+            No tags found. Add tags to your recipes to see them grouped here.
+        </div>
+        <a href="/recipes" class="btn btn-outline-secondary">
+            <i class="bi bi-journal-text me-1"></i>Browse Recipes
+        </a>
+    }
+    else
+    {
+        @* ── Search/filter ──────────────────────────────────────────────────── *@
+        <div class="mb-3">
+            <div class="input-group" style="max-width: 360px;">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text"
+                       class="form-control"
+                       placeholder="Filter collections…"
+                       @bind="filterText"
+                       @bind:event="oninput"
+                       @bind:after="StateHasChanged" />
+                @if (!string.IsNullOrEmpty(filterText))
+                {
+                    <button class="btn btn-outline-secondary" type="button"
+                            @onclick="@(() => filterText = string.Empty)">
+                        <i class="bi bi-x"></i>
+                    </button>
+                }
+            </div>
+        </div>
+
+        @* ── Collection cards ───────────────────────────────────────────────── *@
+        <div class="row g-3">
+            @foreach (var collection in FilteredCollections())
+            {
+                var href = $"/collections/{Uri.EscapeDataString(collection.Tag)}";
+                <div class="col-sm-6 col-lg-4">
+                    <a href="@href" class="text-decoration-none">
+                        <div class="card shadow-sm h-100 collection-card">
+                            <div class="card-body">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <h5 class="card-title mb-1 text-capitalize">
+                                        <i class="bi bi-tag me-2 text-secondary"></i>@collection.Tag
+                                    </h5>
+                                    <span class="badge bg-primary rounded-pill">@collection.Recipes.Count</span>
+                                </div>
+                                <p class="text-muted small mb-2">
+                                    @collection.Recipes.Count recipe@(collection.Recipes.Count == 1 ? "" : "s")
+                                </p>
+                                <div class="small text-truncate text-muted">
+                                    @string.Join(", ", collection.Recipes.Take(4).Select(r => r.RecipeName))
+                                    @if (collection.Recipes.Count > 4)
+                                    {
+                                        <span> …+@(collection.Recipes.Count - 4) more</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="card-footer bg-transparent border-top-0 pt-0">
+                                <span class="btn btn-outline-primary btn-sm w-100">
+                                    <i class="bi bi-eye me-1"></i>View Collection
+                                </span>
+                            </div>
+                        </div>
+                    </a>
+                </div>
+            }
+        </div>
+
+        @* Untagged recipes *@
+        @if (untaggedRecipes.Any())
+        {
+            <div class="card mt-4 shadow-sm border-secondary">
+                <div class="card-header text-muted">
+                    <i class="bi bi-question-circle me-2"></i>Untagged
+                    <span class="badge bg-secondary ms-2">@untaggedRecipes.Count</span>
+                </div>
+                <div class="card-body p-0">
+                    <ul class="list-group list-group-flush">
+                        @foreach (var recipe in untaggedRecipes)
+                        {
+                            <li class="list-group-item list-group-item-action px-3 py-2"
+                                style="cursor:pointer"
+                                @onclick="@(() => nav.NavigateTo($"/recipes/{recipe.Id}"))">
+                                @recipe.RecipeName
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<RecipeDto> recipes = new();
+    private List<Collection> collections = new();
+    private List<RecipeDto> untaggedRecipes = new();
+    private bool isLoading = true;
+    private string? loadError;
+    private string filterText = string.Empty;
+
+    private class Collection
+    {
+        public string Tag { get; init; } = string.Empty;
+        public List<RecipeDto> Recipes { get; init; } = new();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            recipes = await service.GetAllAsync();
+            BuildCollections();
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load collections: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void BuildCollections()
+    {
+        collections = recipes
+            .SelectMany(r => r.Tags.Select(t => (Tag: t.Tag, Recipe: r)))
+            .GroupBy(x => x.Tag, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => new Collection
+            {
+                Tag     = g.Key,
+                Recipes = g.Select(x => x.Recipe).DistinctBy(r => r.Id).ToList()
+            })
+            .ToList();
+
+        untaggedRecipes = recipes.Where(r => !r.Tags.Any()).ToList();
+    }
+
+    private IEnumerable<Collection> FilteredCollections()
+    {
+        if (string.IsNullOrWhiteSpace(filterText)) return collections;
+        return collections.Where(c =>
+            c.Tag.Contains(filterText, StringComparison.OrdinalIgnoreCase));
+    }
 }

@@ -16,6 +16,15 @@ builder.Services.AddScoped<IRecipeRepo, RecipeRepo>();
 builder.Services.AddScoped<IIngredientRepo, IngredientRepo>();
 builder.Services.AddScoped<IRecipeService, RecipeAPIService>();
 
+// Recipe import — uses a named HttpClient with a browser-like User-Agent
+// so recipe sites don't reject the server-side fetch.
+builder.Services.AddHttpClient<IRecipeImportService, RecipeImportService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd(
+        "Mozilla/5.0 (compatible; RecipeRecorder/2.0; +https://github.com/RecipeRecorder)");
+});
+
 builder.Services.AddControllers();
 
 builder.Services.AddCors(

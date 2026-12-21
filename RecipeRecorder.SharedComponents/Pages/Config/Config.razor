@@ -1,4 +1,257 @@
-﻿@page "/config"
+@page "/config"
+@using Microsoft.JSInterop
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.SharedComponents.Services
+@inject IRecipeService service
+@inject IJSRuntime js
+@inject ThemeService themeService
+@implements IDisposable
 
-<PageTitle>Configuration Page</PageTitle>
-<h3>Configuration Settings (WIP)</h3>
+<PageTitle>Configuration</PageTitle>
+
+<div class="container mt-4 config-page">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-gear me-2"></i>Configuration</h2>
+            <p class="text-muted small mb-0">App settings — changes take effect immediately.</p>
+        </div>
+    </div>
+
+    @* ── API Settings ───────────────────────────────────────────────────────── *@
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header fw-semibold">
+            <i class="bi bi-hdd-network me-2"></i>API Connection
+        </div>
+        <div class="card-body">
+
+            <div class="mb-3">
+                <label for="apiUrl" class="form-label fw-semibold">API Base URL</label>
+                <div class="input-group">
+                    <input id="apiUrl"
+                           type="url"
+                           class="form-control font-monospace"
+                           placeholder="https://localhost:7187/"
+                           @bind="apiUrl"
+                           @bind:event="oninput" />
+                    <button class="btn btn-outline-primary" type="button" @onclick="SaveApiUrl"
+                            disabled="@string.IsNullOrWhiteSpace(apiUrl)">
+                        <i class="bi bi-floppy me-1"></i>Save
+                    </button>
+                    <button class="btn btn-outline-secondary" type="button" @onclick="ResetApiUrl"
+                            title="Reset to default">
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                    </button>
+                </div>
+                <div class="form-text">
+                    Used by the app to reach the RecipeRecorder API. Must end with a trailing slash.
+                    After saving, restart or refresh the app for changes to apply.
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-3">
+                <button class="btn btn-outline-secondary btn-sm" @onclick="TestConnection"
+                        disabled="@isTesting">
+                    @if (isTesting)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>Testing…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-wifi me-1"></i>
+                        <span>Test Connection</span>
+                    }
+                </button>
+
+                @if (connectionStatus != ConnectionState.Unknown)
+                {
+                    @if (connectionStatus == ConnectionState.OK)
+                    {
+                        <span class="text-success small">
+                            <i class="bi bi-check-circle-fill me-1"></i>Connected — @recipeCount recipe(s) found
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="text-danger small">
+                            <i class="bi bi-x-circle-fill me-1"></i>Could not reach the API at <code>@apiUrl</code>
+                        </span>
+                    }
+                }
+            </div>
+
+        </div>
+    </div>
+
+    @* ── Theme ──────────────────────────────────────────────────────────────── *@
+    <div class="card mb-4 shadow-sm">
+        <div class="card-header fw-semibold">
+            <i class="bi bi-palette me-2"></i>Appearance
+        </div>
+        <div class="card-body">
+            <label class="form-label fw-semibold d-block mb-3">Theme</label>
+            <div class="d-flex gap-3">
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="themeRadio" id="themeLight"
+                           checked="@(!themeService.IsDark)"
+                           @onchange="@(async () => await themeService.SetThemeAsync("light"))" />
+                    <label class="form-check-label" for="themeLight">
+                        <i class="bi bi-sun me-1"></i>Light
+                    </label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="themeRadio" id="themeDark"
+                           checked="@themeService.IsDark"
+                           @onchange="@(async () => await themeService.SetThemeAsync("dark"))" />
+                    <label class="form-check-label" for="themeDark">
+                        <i class="bi bi-moon-stars me-1"></i>Dark
+                    </label>
+                </div>
+            </div>
+            <div class="form-text">Applies immediately and is remembered across sessions.</div>
+        </div>
+    </div>
+
+    @* ── About ──────────────────────────────────────────────────────────────── *@
+    <div class="card shadow-sm">
+        <div class="card-header fw-semibold">
+            <i class="bi bi-info-circle me-2"></i>About
+        </div>
+        <div class="card-body">
+            <dl class="row mb-0 small">
+                <dt class="col-sm-4">App</dt>
+                <dd class="col-sm-8">RecipeRecorder v2</dd>
+
+                <dt class="col-sm-4">Architecture</dt>
+                <dd class="col-sm-8">Clean Architecture — Blazor WASM / MAUI Hybrid + ASP.NET Core REST API</dd>
+
+                <dt class="col-sm-4">Stored API URL</dt>
+                <dd class="col-sm-8"><code>@(savedApiUrl ?? "default (localhost:7187)")</code></dd>
+
+                <dt class="col-sm-4">Theme</dt>
+                <dd class="col-sm-8">@(themeService.IsDark ? "Dark" : "Light")</dd>
+            </dl>
+        </div>
+    </div>
+
+</div>
+
+@* ── Toast feedback ─────────────────────────────────────────────────────────── *@
+@if (!string.IsNullOrEmpty(toastMessage))
+{
+    <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 2000;">
+        <div class="toast show align-items-center @(toastIsError ? "text-bg-danger" : "text-bg-success")"
+             role="alert" aria-live="assertive">
+            <div class="d-flex">
+                <div class="toast-body">
+                    <i class="@(toastIsError ? "bi bi-x-circle" : "bi bi-check-circle") me-2"></i>
+                    @toastMessage
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto"
+                        @onclick="ClearToast"></button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string ApiUrlStorageKey = "rr_api_base_url";
+    private const string DefaultApiUrl    = "https://localhost:7187/";
+
+    private string apiUrl      = DefaultApiUrl;
+    private string? savedApiUrl;
+
+    private bool isTesting;
+
+    private enum ConnectionState { Unknown, OK, Failed }
+    private ConnectionState connectionStatus = ConnectionState.Unknown;
+    private int recipeCount;
+
+    private string toastMessage = string.Empty;
+    private bool toastIsError;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        themeService.OnChanged += StateHasChanged;
+
+        try
+        {
+            savedApiUrl = await js.InvokeAsync<string?>("localStorage.getItem", ApiUrlStorageKey);
+            apiUrl = savedApiUrl ?? DefaultApiUrl;
+        }
+        catch
+        {
+            // localStorage unavailable (e.g. pre-render); use default
+            apiUrl = DefaultApiUrl;
+        }
+    }
+
+    public void Dispose() => themeService.OnChanged -= StateHasChanged;
+
+    // ── Actions ───────────────────────────────────────────────────────────────
+
+    private async Task SaveApiUrl()
+    {
+        if (string.IsNullOrWhiteSpace(apiUrl)) return;
+
+        // Ensure trailing slash
+        if (!apiUrl.EndsWith('/'))
+            apiUrl += '/';
+
+        try
+        {
+            await js.InvokeVoidAsync("localStorage.setItem", ApiUrlStorageKey, apiUrl);
+            savedApiUrl = apiUrl;
+            connectionStatus = ConnectionState.Unknown;
+            ShowToast("API URL saved. Refresh the app to apply the new address.", isError: false);
+        }
+        catch
+        {
+            ShowToast("Failed to save — localStorage may not be available.", isError: true);
+        }
+    }
+
+    private async Task ResetApiUrl()
+    {
+        apiUrl = DefaultApiUrl;
+        await js.InvokeVoidAsync("localStorage.removeItem", ApiUrlStorageKey);
+        savedApiUrl = null;
+        connectionStatus = ConnectionState.Unknown;
+        ShowToast("API URL reset to default.", isError: false);
+    }
+
+    private async Task TestConnection()
+    {
+        isTesting = true;
+        connectionStatus = ConnectionState.Unknown;
+        recipeCount = 0;
+
+        try
+        {
+            var recipes = await service.GetAllAsync();
+            recipeCount = recipes.Count;
+            connectionStatus = ConnectionState.OK;
+        }
+        catch
+        {
+            connectionStatus = ConnectionState.Failed;
+        }
+        finally
+        {
+            isTesting = false;
+        }
+    }
+
+    // ── Toast helpers ─────────────────────────────────────────────────────────
+
+    private void ShowToast(string message, bool isError)
+    {
+        toastMessage = message;
+        toastIsError = isError;
+    }
+
+    private void ClearToast() => toastMessage = string.Empty;
+}

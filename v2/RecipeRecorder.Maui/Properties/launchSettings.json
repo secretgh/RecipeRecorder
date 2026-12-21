@@ -1,5 +1,10 @@
 {
   "profiles": {
+    "Android Emulator": {
+      "commandName": "Project",
+      "commandLineArgs": "-d @Medium_Phone_API_35",
+      "nativeDebugging": false
+    },
     "Windows Machine": {
       "commandName": "Project",
       "nativeDebugging": false

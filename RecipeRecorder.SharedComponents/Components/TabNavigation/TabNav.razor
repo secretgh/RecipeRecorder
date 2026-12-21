@@ -1,27 +1,41 @@
-﻿@using RecipeRecorder.Web.Layout
-@inject NavigationManager nav;
+@using RecipeRecorder.SharedComponents.Components.TabNavigation
+@inject NavigationManager nav
 
 @code
 {
-    [Parameter] public List<TabItem> Tabs { get; set; } = new ();
-    private TabItem? activeTab = null;
+    [Parameter] public List<TabItem> Tabs { get; set; } = new();
+    private TabItem? activeTab;
 
     protected override void OnInitialized()
     {
         base.OnInitialized();
-        activeTab = Tabs.Where(tab => (nav.BaseUri + tab.URL).Equals(nav.Uri)).FirstOrDefault();
+        // Match on URI path only (strip query/fragment) so sub-pages
+        // like /recipes/1 still highlight the Recipes tab.
+        activeTab = Tabs.FirstOrDefault(tab =>
+        {
+            var tabPath = tab.URL.TrimStart('/');
+            var currentPath = new Uri(nav.Uri).AbsolutePath.TrimStart('/');
+            if (tabPath == string.Empty)
+                return currentPath == string.Empty;
+            return currentPath.StartsWith(tabPath, StringComparison.OrdinalIgnoreCase);
+        });
     }
+
     private void SelectTab(TabItem tab)
     {
         activeTab = tab;
         nav.NavigateTo(tab.URL);
     }
 }
-<div class="tab-nav">
-    @foreach(TabItem tab in Tabs.Where(t => t.Visible))
+
+<nav class="tab-nav" aria-label="Main navigation">
+    @foreach (TabItem tab in Tabs.Where(t => t.Visible))
     {
-        <div class="tab @(activeTab == tab ? "active" : "")" @onclick="()=> SelectTab(tab)">
-            @tab.Label
-        </div>
+        <button class="tab-item @(activeTab == tab ? "active" : "")"
+                @onclick="() => SelectTab(tab)"
+                aria-current="@(activeTab == tab ? "page" : null)">
+            <i class="bi @tab.Icon tab-icon" aria-hidden="true"></i>
+            <span class="tab-label">@tab.Label</span>
+        </button>
     }
-</div>
+</nav>

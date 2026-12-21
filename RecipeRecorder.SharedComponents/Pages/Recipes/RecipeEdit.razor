@@ -1,7 +1,251 @@
-﻿@page "/recipes/{id}/edit"
-<PageTitle>Recipe Edit</PageTitle>
-<h3>Edit Recipe Page (WIP)</h3>
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.Classes
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard
+@using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard.SectionEditor
+@inject IRecipeService service
+@inject NavigationManager nav
+@page "/recipes/{Id:int}/edit"
+
+@* ── Delete confirmation modal ─────────────────────────────────────────── *@
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog"
+         style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">
+                        <i class="bi bi-trash me-2"></i>Delete Recipe
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white"
+                            @onclick="CloseDeleteModal" disabled="@isDeleting"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete <strong>@recipeData?.Name</strong>?</p>
+                    <div class="alert alert-danger small mb-0">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        This action is <strong>irreversible</strong>. The recipe will be permanently removed.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                            @onclick="CloseDeleteModal" disabled="@isDeleting">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-danger"
+                            @onclick="ConfirmDelete" disabled="@isDeleting">
+                        @if (isDeleting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Deleting…</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-trash me-1"></i>
+                            <span>Delete Recipe</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<PageTitle>Edit — @(recipeData?.Name ?? "Recipe")</PageTitle>
+
+@if (isLoading)
+{
+    <div class="d-flex justify-content-center mt-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading…</span>
+        </div>
+    </div>
+}
+else if (loadError)
+{
+    <div class="container mt-4">
+        <div class="alert alert-danger">Recipe not found or could not be loaded.</div>
+        <a href="/recipes" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Back to Recipes
+        </a>
+    </div>
+}
+else
+{
+    <div class="container mt-4 recipe-edit">
+
+        <!-- Page header -->
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="mb-0">Edit Recipe</h2>
+                <p class="text-muted small mb-0">Refining: <strong>@recipeData!.Name</strong></p>
+            </div>
+            <a href="/recipes/@Id" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-x-lg me-1"></i>Cancel
+            </a>
+        </div>
+
+        <!-- Wizard Step 2 — locked (no step 1 navigation) -->
+        <div class="recipe-edit-wizard">
+            <RecipeWizardStep2 RecipeData="@recipeData" RecipeDataChanged="@OnRecipeDataChanged" />
+        </div>
+
+        <!-- Save / status -->
+        <div class="wizard-navigation mt-4 d-flex justify-content-between align-items-center">
+            <div>
+                @if (saveError)
+                {
+                    <span class="text-danger small"><i class="bi bi-exclamation-circle me-1"></i>Save failed. Please try again.</span>
+                }
+                @if (saveSuccess)
+                {
+                    <span class="text-success small"><i class="bi bi-check-circle me-1"></i>Saved!</span>
+                }
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="OpenDeleteModal"
+                        disabled="@isSaving">
+                    <i class="bi bi-trash me-1"></i>Delete
+                </button>
+                <button type="button" class="btn btn-success" @onclick="SaveRecipe" disabled="@(isSaving || !CanSave())">
+                    @if (isSaving)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>Saving…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check-circle me-1"></i>
+                        <span>Update Recipe</span>
+                    }
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 @code {
+    [Parameter] public int Id { get; set; }
 
+    private RecipeWizardData? recipeData;
+    private bool isLoading = true;
+    private bool loadError;
+    private bool isSaving;
+    private bool saveError;
+    private bool saveSuccess;
+
+    // ── Delete modal ──────────────────────────────────────────────────────────
+    private bool showDeleteModal;
+    private bool isDeleting;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        loadError = false;
+
+        var dto = await service.GetByIdAsync(Id);
+
+        if (dto == null)
+        {
+            loadError = true;
+        }
+        else
+        {
+            // Populate RecipeWizardData from the existing recipe DTO so that
+            // RecipeWizardStep2 renders with the current values pre-filled.
+            recipeData = new RecipeWizardData
+            {
+                Recipe = dto,
+                // Convert existing step DTOs back into StepWizardData entries
+                // so that the steps panel shows them for editing.
+                WizardSteps = dto.Steps
+                    .Select((s, i) => new StepWizardData
+                    {
+                        StepNumber = i + 1,
+                        Text = s.Instruction,
+                        ParsedData = new ParsedStepData
+                        {
+                            StepNumber = i + 1,
+                            OriginalText = s.Instruction,
+                            // Attempt to pre-populate parsed ingredient tags from step text
+                            Ingredients = ExtractIngredientMentions(s.Instruction, dto.Ingredients)
+                        }
+                    })
+                    .ToList()
+            };
+        }
+
+        isLoading = false;
+    }
+
+    private void OnRecipeDataChanged(RecipeWizardData updated)
+    {
+        recipeData = updated;
+        saveSuccess = false;
+    }
+
+    private bool CanSave()
+    {
+        return recipeData != null &&
+               !string.IsNullOrWhiteSpace(recipeData.Name) &&
+               recipeData.WizardSteps.Any(s => !string.IsNullOrWhiteSpace(s.Text));
+    }
+
+    private async Task SaveRecipe()
+    {
+        if (!CanSave() || recipeData == null) return;
+
+        isSaving = true;
+        saveError = false;
+        saveSuccess = false;
+
+        // Flush all wizard state into recipeData.Recipe (same pattern as RecipeWizardRoot)
+        recipeData.SyncToRecipe();
+
+        var success = await service.UpdateAsync(Id, recipeData.Recipe);
+
+        isSaving = false;
+
+        if (success)
+        {
+            saveSuccess = true;
+            nav.NavigateTo($"/recipes/{Id}");
+        }
+        else
+        {
+            saveError = true;
+        }
+    }
+
+    /// <summary>
+    /// Best-effort: scan a step's instruction text for ingredient names that
+    /// appear in the recipe's ingredient list and return them as hashtag-style
+    /// strings so the IngredientSectionEditor can display them.
+    /// </summary>
+    private static List<string> ExtractIngredientMentions(string instruction, List<RecipeIngredientDto> ingredients)
+    {
+        var lower = instruction.ToLowerInvariant();
+        return ingredients
+            .Where(ri => lower.Contains(ri.Ingredient.IngredientName.ToLowerInvariant()))
+            .Select(ri => $"#{ri.Ingredient.IngredientName}")
+            .ToList();
+    }
+
+    // ── Delete modal ──────────────────────────────────────────────────────────
+
+    private void OpenDeleteModal() => showDeleteModal = true;
+    private void CloseDeleteModal() => showDeleteModal = false;
+
+    private async Task ConfirmDelete()
+    {
+        isDeleting = true;
+        var success = await service.DeleteAsync(Id);
+        isDeleting = false;
+
+        if (success)
+            nav.NavigateTo("/recipes");
+        else
+            CloseDeleteModal();
+    }
 }

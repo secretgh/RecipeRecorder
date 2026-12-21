@@ -113,6 +113,42 @@ namespace RecipeRecorder.Infrastructure.Repos
             return ing;
         }
 
+        public async Task<bool> MergeIngredientsAsync(int keepId, List<int> mergeIds, CancellationToken cancellationToken = default)
+        {
+            if (mergeIds == null || !mergeIds.Any() || mergeIds.Contains(keepId))
+                return false;
+
+            if (!await ConnectionChecker.IsDBUp(_context))
+                return false;
+
+            // Verify the keep ingredient exists
+            var keepIngredient = await _context.Ingredients.FindAsync(new object?[] { keepId }, cancellationToken);
+            if (keepIngredient == null)
+                return false;
+
+            // Re-point every RecipeIngredient that references one of the merge ids
+            // to point at the kept ingredient instead.
+            var linesToUpdate = await _context.RecipeIngredients
+                .Include(ri => ri.Ingredient)
+                .Where(ri => mergeIds.Contains(ri.Ingredient.Id))
+                .ToListAsync(cancellationToken);
+
+            foreach (var line in linesToUpdate)
+            {
+                _context.Entry(line).Reference(ri => ri.Ingredient).CurrentValue = keepIngredient;
+            }
+
+            // Remove the now-unused duplicate ingredient records
+            var toDelete = await _context.Ingredients
+                .Where(i => mergeIds.Contains(i.Id))
+                .ToListAsync(cancellationToken);
+
+            _context.Ingredients.RemoveRange(toDelete);
+
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
         private static string NormalizeName(string name)
         {
             return name.Trim().ToLowerInvariant();

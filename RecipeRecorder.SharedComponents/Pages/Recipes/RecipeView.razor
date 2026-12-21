@@ -1,6 +1,241 @@
-﻿@page "/recipes/{id}"
-<PageTitle>Recipe View</PageTitle>
-<h3>View Recipe Page (WIP)</h3>
-@code {
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@inject IRecipeService service
+@inject NavigationManager nav
+@page "/recipes/{Id:int}"
 
+@* ── Delete confirmation modal ─────────────────────────────────────────── *@
+@if (showDeleteModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog"
+         style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">
+                        <i class="bi bi-trash me-2"></i>Delete Recipe
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white"
+                            @onclick="CloseDeleteModal" disabled="@isDeleting"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete <strong>@recipe?.RecipeName</strong>?</p>
+                    <div class="alert alert-danger small mb-0">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        This action is <strong>irreversible</strong>. The recipe will be permanently removed.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                            @onclick="CloseDeleteModal" disabled="@isDeleting">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-danger"
+                            @onclick="ConfirmDelete" disabled="@isDeleting">
+                        @if (isDeleting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Deleting…</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-trash me-1"></i>
+                            <span>Delete Recipe</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<PageTitle>@(recipe?.RecipeName ?? "Recipe")</PageTitle>
+
+@if (isLoading)
+{
+    <div class="d-flex justify-content-center mt-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading…</span>
+        </div>
+    </div>
+}
+else if (recipe == null)
+{
+    <div class="container mt-4">
+        <div class="alert alert-warning">Recipe not found.</div>
+        <a href="/recipes" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Back to Recipes
+        </a>
+    </div>
+}
+else
+{
+    <div class="container mt-4 recipe-view">
+
+        <!-- Header row -->
+        <div class="d-flex justify-content-between align-items-start mb-3">
+            <div>
+                <h1 class="recipe-title mb-1">@recipe.RecipeName</h1>
+                @if (recipe.Tags.Any())
+                {
+                    <div class="recipe-tags mt-1">
+                        @foreach (var tag in recipe.Tags)
+                        {
+                            <span class="badge rounded-pill bg-secondary me-1">@tag.Tag</span>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0 ms-3 flex-wrap justify-content-end">
+                <a href="/recipes/@recipe.Id/edit" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-pencil me-1"></i><span class="d-none d-sm-inline">Edit</span>
+                </a>
+                <button class="btn btn-outline-danger btn-sm" @onclick="OpenDeleteModal">
+                    <i class="bi bi-trash me-1"></i><span class="d-none d-sm-inline">Delete</span>
+                </button>
+                <a href="/recipes" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i><span class="d-none d-sm-inline">Back</span>
+                </a>
+            </div>
+        </div>
+
+        <hr />
+
+        <!-- Description -->
+        @if (!string.IsNullOrWhiteSpace(recipe.RecipeDesc))
+        {
+            <section class="mb-4">
+                <h4 class="section-heading"><i class="bi bi-card-text me-2"></i>Description</h4>
+                <p class="recipe-description">@recipe.RecipeDesc</p>
+            </section>
+        }
+
+        <!-- Ingredients -->
+        @if (recipe.Ingredients.Any())
+        {
+            <section class="mb-4">
+                <h4 class="section-heading"><i class="bi bi-basket me-2"></i>Ingredients</h4>
+                <ul class="ingredient-list list-unstyled">
+                    @foreach (var ing in recipe.Ingredients)
+                    {
+                        <li class="ingredient-item d-flex align-items-baseline gap-2 py-1">
+                            <span class="ingredient-quantity text-nowrap fw-semibold">
+                                @FormatQuantity(ing.Quantity, ing.QuantityDesc)
+                            </span>
+                            <span class="ingredient-name">
+                                @ing.Ingredient.IngredientName
+                                @if (!string.IsNullOrWhiteSpace(ing.IngredientNameModifier))
+                                {
+                                    <span class="text-muted fst-italic">, @ing.IngredientNameModifier</span>
+                                }
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+
+        <!-- Steps -->
+        @if (recipe.Steps.Any())
+        {
+            <section class="mb-4">
+                <h4 class="section-heading"><i class="bi bi-list-ol me-2"></i>Steps</h4>
+                <ol class="step-list ps-3">
+                    @foreach (var step in recipe.Steps)
+                    {
+                        // Determine which ingredients are referenced by this step (matched by name)
+                        var stepIngredients = GetIngredientsForStep(step);
+
+                        <li class="step-item mb-4">
+                            <p class="step-instruction mb-1">@step.Instruction.Replace("#","")</p>
+                            @if (!string.IsNullOrWhiteSpace(step.SubText))
+                            {
+                                <p class="step-subtext text-muted small fst-italic mb-1">@step.SubText.Replace("#", "")</p>
+                            }
+                            @if (stepIngredients.Any())
+                            {
+                                <div class="step-ingredients mt-1">
+                                    @foreach (RecipeIngredientDto si in stepIngredients)
+                                    {
+                                        <span class="badge bg-success bg-opacity-75 me-1">
+                                            @FormatQuantity(si.Quantity, si.QuantityDesc) @si.Ingredient.IngredientName
+                                        </span>
+                                    }
+                                </div>
+                            }
+                        </li>
+                    }
+                </ol>
+            </section>
+        }
+
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private RecipeDto? recipe;
+    private bool isLoading = true;
+    private string? loadError;
+
+    // ── Delete modal ──────────────────────────────────────────────────────────
+    private bool showDeleteModal;
+    private bool isDeleting;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading  = true;
+        loadError  = null;
+        try
+        {
+            recipe = await service.GetByIdAsync(Id);
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load recipe: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OpenDeleteModal() => showDeleteModal = true;
+    private void CloseDeleteModal() => showDeleteModal = false;
+
+    private async Task ConfirmDelete()
+    {
+        isDeleting = true;
+        var success = await service.DeleteAsync(Id);
+        isDeleting = false;
+
+        if (success)
+            nav.NavigateTo("/recipes");
+        else
+            CloseDeleteModal(); // leave the user on the page; the recipe may already be gone
+    }
+
+    /// <summary>
+    /// Returns the RecipeIngredientDto entries whose ingredient name appears
+    /// inside the step's instruction text.  This is a best-effort text match
+    /// so that each step shows its relevant ingredients even when no explicit
+    /// step-ingredient mapping exists in the data model.
+    /// </summary>
+    private List<RecipeIngredientDto> GetIngredientsForStep(RecipeStepDto step)
+    {
+        if (recipe == null || !recipe.Ingredients.Any())
+            return new List<RecipeIngredientDto>();
+
+        var instructionLower = step.Instruction.ToLowerInvariant();
+        return recipe.Ingredients
+            .Where(ri => instructionLower.Contains(ri.Ingredient.IngredientName.ToLowerInvariant()))
+            .ToList();
+    }
+
+    private static string FormatQuantity(double quantity, string? desc)
+    {
+        string qty = quantity % 1 == 0 ? ((int)quantity).ToString() : quantity.ToString("G");
+        return string.IsNullOrWhiteSpace(desc) ? qty : $"{qty} {desc}";
+    }
 }

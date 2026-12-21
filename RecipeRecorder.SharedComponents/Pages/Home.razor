@@ -1,8 +1,241 @@
-﻿@page "/"
+@page "/"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@inject IRecipeService service
+@inject NavigationManager nav
 
-<PageTitle>Dashboard</PageTitle>
+<PageTitle>RecipeRecorder</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="container mt-4 home-page">
 
-Welcome to your new app.
+    @* ── Hero / greeting ───────────────────────────────────────────────────── *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="mb-0"><i class="bi bi-book me-2"></i>RecipeRecorder</h1>
+            <p class="text-muted mb-0">Your personal recipe collection.</p>
+        </div>
+        <button class="btn btn-primary" @onclick="@(() => nav.NavigateTo("/recipes/create"))">
+            <i class="bi bi-plus-circle me-1"></i>New Recipe
+        </button>
+    </div>
 
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading…</span>
+            </div>
+        </div>
+    }
+    else if (loadError != null)
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle me-2"></i>@loadError
+            <div class="mt-2">
+                <small class="text-muted">Make sure the API is running and the URL in Config is correct.</small>
+            </div>
+        </div>
+        <a href="/config" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-gear me-1"></i>Open Config
+        </a>
+    }
+    else
+    {
+        @* ── Stats row ─────────────────────────────────────────────────────── *@
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-md-3">
+                <div class="card text-center shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="display-6 fw-bold text-primary">@recipes.Count</div>
+                        <div class="text-muted small mt-1">
+                            <i class="bi bi-journal-text me-1"></i>Recipe@(recipes.Count == 1 ? "" : "s")
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <div class="card text-center shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="display-6 fw-bold text-success">@ingredients.Count</div>
+                        <div class="text-muted small mt-1">
+                            <i class="bi bi-basket me-1"></i>Ingredient@(ingredients.Count == 1 ? "" : "s")
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <div class="card text-center shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="display-6 fw-bold text-info">@uniqueTagCount</div>
+                        <div class="text-muted small mt-1">
+                            <i class="bi bi-tags me-1"></i>Unique Tag@(uniqueTagCount == 1 ? "" : "s")
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <div class="card text-center shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="display-6 fw-bold text-warning">@totalStepCount</div>
+                        <div class="text-muted small mt-1">
+                            <i class="bi bi-list-ol me-1"></i>Total Step@(totalStepCount == 1 ? "" : "s")
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-4">
+
+            @* ── Recent recipes ────────────────────────────────────────────── *@
+            <div class="col-lg-8">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold"><i class="bi bi-clock-history me-2"></i>Recent Recipes</span>
+                        <a href="/recipes" class="btn btn-outline-secondary btn-sm">View all</a>
+                    </div>
+                    <div class="card-body p-0">
+                        @if (!recipes.Any())
+                        {
+                            <div class="p-4 text-center text-muted">
+                                <i class="bi bi-journal-plus display-6 d-block mb-2"></i>
+                                No recipes yet.
+                                <a href="/recipes/create" class="ms-1">Create your first one!</a>
+                            </div>
+                        }
+                        else
+                        {
+                            <ul class="list-group list-group-flush">
+                                @foreach (var recipe in recentRecipes)
+                                {
+                                    <li class="list-group-item list-group-item-action px-3 py-2"
+                                        style="cursor:pointer"
+                                        @onclick="@(() => nav.NavigateTo($"/recipes/{recipe.Id}"))">
+                                        <div class="d-flex justify-content-between align-items-center">
+                                            <div>
+                                                <span class="fw-semibold">@recipe.RecipeName</span>
+                                                <div class="mt-1">
+                                                    @foreach (var tag in recipe.Tags.Take(3))
+                                                    {
+                                                        <span class="badge rounded-pill bg-secondary me-1" style="font-size:0.7em">@tag.Tag</span>
+                                                    }
+                                                    @if (recipe.Tags.Count > 3)
+                                                    {
+                                                        <span class="text-muted small">+@(recipe.Tags.Count - 3) more</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <span class="text-muted small text-nowrap ms-2">
+                                                @recipe.Steps.Count step@(recipe.Steps.Count == 1 ? "" : "s")
+                                            </span>
+                                        </div>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @* ── Quick actions + top tags ───────────────────────────────────── *@
+            <div class="col-lg-4 d-flex flex-column gap-4">
+
+                @* Quick actions *@
+                <div class="card shadow-sm">
+                    <div class="card-header fw-semibold">
+                        <i class="bi bi-lightning me-2"></i>Quick Actions
+                    </div>
+                    <div class="list-group list-group-flush">
+                        <a href="/recipes/create" class="list-group-item list-group-item-action">
+                            <i class="bi bi-plus-circle me-2 text-primary"></i>Create a recipe
+                        </a>
+                        <a href="/recipes/import" class="list-group-item list-group-item-action">
+                            <i class="bi bi-cloud-download me-2 text-primary"></i>Import from web
+                        </a>
+                        <a href="/recipes" class="list-group-item list-group-item-action">
+                            <i class="bi bi-journal-text me-2 text-secondary"></i>Browse recipes
+                        </a>
+                        <a href="/ingredients" class="list-group-item list-group-item-action">
+                            <i class="bi bi-basket me-2 text-success"></i>Manage ingredients
+                        </a>
+                        <a href="/collections" class="list-group-item list-group-item-action">
+                            <i class="bi bi-collection me-2 text-info"></i>Recipe collections
+                        </a>
+                    </div>
+                </div>
+
+                @* Top tags *@
+                @if (topTags.Any())
+                {
+                    <div class="card shadow-sm">
+                        <div class="card-header fw-semibold">
+                            <i class="bi bi-tags me-2"></i>Top Tags
+                        </div>
+                        <div class="card-body">
+                            <div class="d-flex flex-wrap gap-1">
+                                @foreach (var (tag, count) in topTags)
+                                {
+                                    <button class="btn btn-outline-secondary btn-sm"
+                                            @onclick="@(() => nav.NavigateTo($"/collections/{Uri.EscapeDataString(tag)}"))">
+                                        @tag
+                                        <span class="badge bg-secondary ms-1">@count</span>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+
+            </div>
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<RecipeDto>     recipes     = new();
+    private List<IngredientDto> ingredients = new();
+    private bool isLoading = true;
+    private string? loadError;
+
+    private List<RecipeDto> recentRecipes = new();
+    private int uniqueTagCount;
+    private int totalStepCount;
+    private List<(string Tag, int Count)> topTags = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var recipesTask     = service.GetAllAsync();
+            var ingredientsTask = service.GetAllIngredientsAsync();
+
+            await Task.WhenAll(recipesTask, ingredientsTask);
+
+            recipes     = recipesTask.Result;
+            ingredients = ingredientsTask.Result;
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load data: {ex.Message}";
+            isLoading = false;
+            return;
+        }
+
+        // Derived stats
+        recentRecipes  = recipes.TakeLast(8).Reverse().ToList();
+        totalStepCount = recipes.Sum(r => r.Steps.Count);
+
+        var allTags = recipes.SelectMany(r => r.Tags.Select(t => t.Tag)).ToList();
+        uniqueTagCount = allTags.Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        topTags = allTags
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Take(10)
+            .Select(g => (g.Key, g.Count()))
+            .ToList();
+
+        isLoading = false;
+    }
+}

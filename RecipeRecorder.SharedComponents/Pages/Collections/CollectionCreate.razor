@@ -1,6 +1,8 @@
-﻿@page "/collections/create"
-<PageTitle>Create Recipe Book</PageTitle>
-<h3>Create a Recipe Book (WIP)</h3>
-@code {
+@page "/collections/create"
+@inject NavigationManager nav
 
+@code {
+    // Collections are formed by tagging recipes — there is no separate create
+    // flow. Redirect to recipe creation so the nav link still works sensibly.
+    protected override void OnInitialized() => nav.NavigateTo("/recipes/create", replace: true);
 }

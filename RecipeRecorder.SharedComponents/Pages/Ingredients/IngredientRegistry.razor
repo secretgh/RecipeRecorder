@@ -1,6 +1,363 @@
-﻿@page "/ingredients"
-<PageTitle>Ingredient Registry</PageTitle>
-<h3>Ingredient Registry (WIP)</h3>
-@code {
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@inject IRecipeService service
+@page "/ingredients"
 
+<PageTitle>Ingredient Registry</PageTitle>
+
+<div class="container mt-4 ingredient-registry">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="mb-0"><i class="bi bi-basket me-2"></i>Ingredient Registry</h2>
+        <span class="text-muted small">@filteredIngredients.Count of @allIngredients.Count ingredients</span>
+    </div>
+
+    <!-- Filter controls -->
+    <div class="card mb-4 shadow-sm">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+
+                <!-- Search text -->
+                <div class="col-md-5">
+                    <label for="searchInput" class="form-label fw-semibold">
+                        <i class="bi bi-search me-1"></i>Search
+                    </label>
+                    <div class="input-group">
+                        <input id="searchInput"
+                               type="text"
+                               class="form-control"
+                               placeholder="Filter by name…"
+                               @bind="searchText"
+                               @bind:event="oninput" 
+                               @bind:after="ApplyFilters" />
+                        @if (!string.IsNullOrEmpty(searchText))
+                        {
+                            <button class="btn btn-outline-secondary" type="button" @onclick="ClearSearch" title="Clear search">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <!-- Sort -->
+                <div class="col-md-3">
+                    <label for="sortSelect" class="form-label fw-semibold">
+                        <i class="bi bi-sort-alpha-down me-1"></i>Sort
+                    </label>
+                    <select id="sortSelect" class="form-select" @bind="sortOrder" @bind:after="ApplyFilters">
+                        <option value="az">A → Z</option>
+                        <option value="za">Z → A</option>
+                        <option value="id">By ID</option>
+                    </select>
+                </div>
+
+                <!-- Selected count / consolidate button -->
+                <div class="col-md-4 d-flex gap-2 justify-content-end">
+                    @if (selectedIds.Any())
+                    {
+                        <button class="btn btn-outline-danger btn-sm" @onclick="ClearSelection">
+                            <i class="bi bi-x me-1"></i>Clear (@selectedIds.Count)
+                        </button>
+                        <button class="btn btn-warning btn-sm" @onclick="OpenConsolidateModal"
+                                disabled="@(selectedIds.Count < 2)">
+                            <i class="bi bi-union me-1"></i>Consolidate (@selectedIds.Count)
+                        </button>
+                    }
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Ingredient table -->
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading…</span>
+            </div>
+        </div>
+    }
+    else if (!allIngredients.Any())
+    {
+        <div class="alert alert-info">No ingredients found in the registry.</div>
+    }
+    else if (!filteredIngredients.Any())
+    {
+        <div class="alert alert-warning">No ingredients match your search.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:40px;">
+                            <input type="checkbox"
+                                   class="form-check-input"
+                                   @bind="allSelected"
+                                   @bind:after="ToggleSelectAll"
+                                   title="Select all visible" />
+                        </th>
+                        <th>ID</th>
+                        <th>Ingredient Name</th>
+                        <th style="width:100px;" class="text-center">Selected</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ing in filteredIngredients)
+                    {
+                        bool isChecked = selectedIds.Contains(ing.Id);
+                        <tr class="@(isChecked ? "table-warning" : "")">
+                            <td>
+                                <input type="checkbox"
+                                       class="form-check-input"
+                                       checked="@isChecked"
+                                       @onchange="e => ToggleSelection(ing.Id, (bool)e.Value!)" />
+                            </td>
+                            <td class="text-muted small">@ing.Id</td>
+                            <td>@ing.IngredientName</td>
+                            <td class="text-center">
+                                @if (isChecked)
+                                {
+                                    <i class="bi bi-check-circle-fill text-warning"></i>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+</div>
+
+<!-- Consolidate modal -->
+@if (showConsolidateModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog"
+         style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title">
+                        <i class="bi bi-union me-2"></i>Consolidate Ingredients
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseConsolidateModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p>
+                        Choose which ingredient record to <strong>keep</strong>.
+                        All recipes referencing the other selected ingredients will be
+                        updated to use the kept ingredient, and the duplicates will be deleted.
+                    </p>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Keep this ingredient:</label>
+                        @foreach (var ing in selectedIngredients)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="keepRadio"
+                                       id="keep_@ing.Id"
+                                       value="@ing.Id"
+                                       checked="@(keepId == ing.Id)"
+                                       @onchange="() => keepId = ing.Id" />
+                                <label class="form-check-label" for="keep_@ing.Id">
+                                    <span class="badge bg-secondary me-1">#@ing.Id</span>
+                                    @ing.IngredientName
+                                </label>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="alert alert-danger small mb-0">
+                        <i class="bi bi-exclamation-triangle me-1"></i>
+                        This action is <strong>irreversible</strong>. The merged records will be permanently deleted.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseConsolidateModal">
+                        Cancel
+                    </button>
+                    <button type="button" class="btn btn-warning" @onclick="ConfirmConsolidate"
+                            disabled="@(isConsolidating || keepId == 0)">
+                        @if (isConsolidating)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Consolidating…</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-union me-1"></i>
+                            <span>Confirm Consolidation</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Toast-style feedback -->
+@if (!string.IsNullOrEmpty(feedbackMessage))
+{
+    <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 2000;">
+        <div class="toast show align-items-center @(feedbackIsError ? "text-bg-danger" : "text-bg-success")"
+             role="alert" aria-live="assertive">
+            <div class="d-flex">
+                <div class="toast-body">
+                    <i class="@(feedbackIsError ? "bi bi-x-circle" : "bi bi-check-circle") me-2"></i>
+                    @feedbackMessage
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto"
+                        @onclick="ClearFeedback"></button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    // ── Data ──────────────────────────────────────────────────────────────────
+    private List<IngredientDto> allIngredients = new();
+    private List<IngredientDto> filteredIngredients = new();
+
+    // ── Loading ───────────────────────────────────────────────────────────────
+    private bool isLoading = true;
+
+    // ── Filter state ──────────────────────────────────────────────────────────
+    private string searchText = string.Empty;
+    private string sortOrder = "az";
+
+    // ── Selection state ───────────────────────────────────────────────────────
+    private HashSet<int> selectedIds = new();
+    private bool allSelected;
+
+    // ── Consolidate modal ─────────────────────────────────────────────────────
+    private bool showConsolidateModal;
+    private bool isConsolidating;
+    private int keepId;
+    private List<IngredientDto> selectedIngredients = new();
+
+    // ── Feedback ──────────────────────────────────────────────────────────────
+    private string feedbackMessage = string.Empty;
+    private bool feedbackIsError;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadIngredients();
+    }
+
+    private async Task LoadIngredients()
+    {
+        isLoading = true;
+        allIngredients = await service.GetAllIngredientsAsync();
+        ApplyFilters();
+        isLoading = false;
+    }
+
+    // ── Filtering ─────────────────────────────────────────────────────────────
+
+    private void ApplyFilters()
+    {
+        var query = allIngredients.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(searchText))
+            query = query.Where(i => i.IngredientName.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+
+        query = sortOrder switch
+        {
+            "za" => query.OrderByDescending(i => i.IngredientName),
+            "id" => query.OrderBy(i => i.Id),
+            _    => query.OrderBy(i => i.IngredientName),   // "az" default
+        };
+
+        filteredIngredients = query.ToList();
+
+        // Keep allSelected checkbox in sync
+        allSelected = filteredIngredients.Any() &&
+                      filteredIngredients.All(i => selectedIds.Contains(i.Id));
+    }
+
+    private void ClearSearch()
+    {
+        searchText = string.Empty;
+        ApplyFilters();
+    }
+
+    // ── Selection ─────────────────────────────────────────────────────────────
+
+    private void ToggleSelection(int id, bool selected)
+    {
+        if (selected) selectedIds.Add(id);
+        else selectedIds.Remove(id);
+
+        allSelected = filteredIngredients.Any() &&
+                      filteredIngredients.All(i => selectedIds.Contains(i.Id));
+    }
+
+    private void ToggleSelectAll()
+    {
+        if (allSelected)
+            foreach (var ing in filteredIngredients) selectedIds.Add(ing.Id);
+        else
+            foreach (var ing in filteredIngredients) selectedIds.Remove(ing.Id);
+    }
+
+    private void ClearSelection()
+    {
+        selectedIds.Clear();
+        allSelected = false;
+    }
+
+    // ── Consolidate modal ─────────────────────────────────────────────────────
+
+    private void OpenConsolidateModal()
+    {
+        if (selectedIds.Count < 2) return;
+
+        selectedIngredients = allIngredients
+            .Where(i => selectedIds.Contains(i.Id))
+            .ToList();
+
+        // Pre-select the first alphabetically as the default keep
+        keepId = selectedIngredients.OrderBy(i => i.IngredientName).First().Id;
+
+        showConsolidateModal = true;
+    }
+
+    private void CloseConsolidateModal()
+    {
+        showConsolidateModal = false;
+        isConsolidating = false;
+    }
+
+    private async Task ConfirmConsolidate()
+    {
+        if (keepId == 0 || selectedIds.Count < 2) return;
+
+        isConsolidating = true;
+
+        var mergeIds = selectedIds.Where(id => id != keepId).ToList();
+        var success = await service.ConsolidateIngredientsAsync(keepId, mergeIds);
+
+        isConsolidating = false;
+        CloseConsolidateModal();
+
+        if (success)
+        {
+            ClearSelection();
+            feedbackMessage = "Ingredients consolidated successfully.";
+            feedbackIsError = false;
+            await LoadIngredients();
+        }
+        else
+        {
+            feedbackMessage = "Consolidation failed. Please try again.";
+            feedbackIsError = true;
+        }
+    }
+
+    private void ClearFeedback() => feedbackMessage = string.Empty;
 }

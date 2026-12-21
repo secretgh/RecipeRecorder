@@ -1,17 +1,35 @@
-﻿@inherits LayoutComponentBase
+@using RecipeRecorder.SharedComponents.Components.TabNavigation
+@using RecipeRecorder.SharedComponents.Services
+@inject ThemeService themeService
+@inherits LayoutComponentBase
+@implements IDisposable
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<div class="status-bar-safe-area"></div>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+<TabNav Tabs="menuTabs" />
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
+<div class="page-content">
+    @Body
 </div>
+
+@code {
+    private List<TabItem> menuTabs = new()
+    {
+        new TabItem { Label = "Home",        URL = "",             Icon = "bi-house-fill"  },
+        new TabItem { Label = "Recipes",     URL = "/recipes",     Icon = "bi-journal-text"},
+        new TabItem { Label = "Collections", URL = "/collections", Icon = "bi-collection"  },
+        new TabItem { Label = "Ingredients", URL = "/ingredients", Icon = "bi-basket-fill" },
+        new TabItem { Label = "Config",      URL = "/config",      Icon = "bi-gear-fill"   }
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            themeService.OnChanged += StateHasChanged;
+            await themeService.InitAsync();
+        }
+    }
+
+    public void Dispose() => themeService.OnChanged -= StateHasChanged;
+}

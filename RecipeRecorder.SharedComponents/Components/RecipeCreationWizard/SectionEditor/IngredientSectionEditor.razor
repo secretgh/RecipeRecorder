@@ -43,17 +43,17 @@
                         <label class="form-label">Modifier</label>
                         <input type="text" class="form-control" @bind="existingIngredient.IngredientNameModifier" placeholder="diced, fresh..." />
                     </div>
-                    <div class="col-md-1">
+                    <div class="col-md-2">
                         <label class="form-label">&nbsp;</label>
                         <button type="button" class="btn btn-outline-danger btn-sm d-block" @onclick="() => RemoveIngredient(existingIngredient)"> 
-                            <i class="bi bi-trash"></i>
+                            <i class="bi bi-trash">x</i>
                         </button>
                     </div>
                 </div>
             </div>        
         }    
     }    
-    @foreach (var customIngredient in workingIngredients.Where(i => string.IsNullOrEmpty(i.ParsedName)))    {        
+    @foreach (var customIngredient in workingIngredients.Where(i => string.IsNullOrEmpty(i.ParsedName))) {        
         <div class="ingredient-item mb-3 p-3 border rounded bg-light">            
             <div class="row align-items-center">                
                 <div class="col-md-4">                    
@@ -75,7 +75,7 @@
                 <div class="col-md-1">
                     <label class="form-label">&nbsp;</label>
                     <button type="button" class="btn btn-outline-danger btn-sm d-block" @onclick="() => RemoveIngredient(customIngredient)">
-                        <i class="bi bi-trash"></i>
+                        <i class="bi bi-trash">x</i>
                     </button>
                 </div>
             </div>
@@ -143,6 +143,11 @@
     private void RemoveIngredient(WorkingIngredient ingredient)
     {
         workingIngredients.Remove(ingredient);
+        if (ParsedIngredients.Contains(ingredient.ParsedName))
+        {
+            ParsedIngredients.Remove(ingredient.ParsedName);
+        }
+        StateHasChanged();
     }
     private async Task SaveIngredients()
     {

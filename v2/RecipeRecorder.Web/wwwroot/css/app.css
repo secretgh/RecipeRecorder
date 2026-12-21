@@ -75,7 +75,29 @@
     }
 
 code {
-    color: #c02d76;
+    color: var(--bs-code-color, #c02d76);
+}
+
+/* ── Page content wrapper ────────────────────────────────────────────────── */
+
+.page-content {
+    padding: 0;
+}
+
+/* On mobile add clearance for the fixed bottom tab bar */
+@media (max-width: 767px) {
+    .page-content {
+        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .container {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.25rem; }
+    .display-6 { font-size: 1.75rem; }
 }
 
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {

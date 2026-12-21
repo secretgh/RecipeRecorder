@@ -1,0 +1,366 @@
+@page "/recipes/import"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.Classes
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard
+@inject IRecipeService service
+@inject NavigationManager nav
+
+<PageTitle>Import Recipe</PageTitle>
+
+<div class="container mt-4 recipe-import">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-cloud-download me-2"></i>Import Recipe</h2>
+            <p class="text-muted small mb-0">Paste a recipe URL to import it automatically, or paste raw text to edit manually.</p>
+        </div>
+        <a href="/recipes" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left me-1"></i>Back
+        </a>
+    </div>
+
+    @* ══════════════════════════════════════════════════════════════════════════
+       STATE 1 — URL input
+       ══════════════════════════════════════════════════════════════════════════ *@
+    @if (state == ImportState.UrlEntry)
+    {
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <label for="recipeUrl" class="form-label fw-semibold">
+                    <i class="bi bi-link-45deg me-1"></i>Recipe URL
+                </label>
+                <div class="input-group">
+                    <input id="recipeUrl"
+                           type="url"
+                           class="form-control font-monospace"
+                           placeholder="https://www.example.com/my-recipe"
+                           @bind="urlInput"
+                           @bind:event="oninput"
+                           @onkeypress="OnUrlKeyPress"
+                           disabled="@isImporting" />
+                    <button class="btn btn-primary" @onclick="StartImport"
+                            disabled="@(isImporting || string.IsNullOrWhiteSpace(urlInput))">
+                        @if (isImporting)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Importing…</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-cloud-download me-1"></i>
+                            <span>Import</span>
+                        }
+                    </button>
+                </div>
+                <div class="form-text">
+                    Works best with sites that use standard recipe markup (AllRecipes, BBC Good Food, Serious Eats, NYT Cooking, etc.).
+                </div>
+
+                @if (!string.IsNullOrEmpty(fetchError))
+                {
+                    <div class="alert alert-danger mt-3 mb-0">
+                        <i class="bi bi-x-circle me-1"></i>@fetchError
+                    </div>
+                }
+            </div>
+        </div>
+
+        @* Manual paste shortcut *@
+        <div class="text-center text-muted small">
+            — or —
+            <button class="btn btn-link btn-sm p-0 ms-1" @onclick="GoToPasteFallback">
+                paste recipe text manually
+            </button>
+        </div>
+    }
+
+    @* ══════════════════════════════════════════════════════════════════════════
+       STATE 2 — Parsed preview (Schema.org success, full or partial)
+       ══════════════════════════════════════════════════════════════════════════ *@
+    else if (state == ImportState.Preview && wizardData != null)
+    {
+        @* Source banner *@
+        <div class="alert alert-secondary d-flex align-items-center gap-2 py-2 mb-3 small">
+            <i class="bi bi-link-45deg"></i>
+            <span>Imported from <a href="@importResult!.SourceUrl" target="_blank" rel="noopener noreferrer" class="alert-link text-truncate d-inline-block" style="max-width:60vw">@importResult.SourceUrl</a></span>
+            <button class="btn btn-outline-secondary btn-sm ms-auto" @onclick="Reset">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Import another
+            </button>
+        </div>
+
+        @* Parse warnings *@
+        @if (importResult!.ParseWarnings.Any())
+        {
+            <div class="alert alert-warning mb-3">
+                <strong><i class="bi bi-exclamation-triangle me-1"></i>Heads up</strong>
+                <ul class="mb-0 mt-1 ps-3 small">
+                    @foreach (var w in importResult.ParseWarnings)
+                    {
+                        <li>@w</li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @* Recipe name editable inline *@
+        <div class="mb-3">
+            <label for="importedName" class="form-label fw-semibold">Recipe Name</label>
+            <input id="importedName" type="text" class="form-control"
+                   @bind="wizardData.Name" @bind:event="oninput" maxlength="200" />
+        </div>
+
+        @* Wizard Step 2 for editing *@
+        <RecipeWizardStep2 RecipeData="@wizardData" RecipeDataChanged="@OnRecipeDataChanged" />
+
+        @* Save bar *@
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <div>
+                @if (saveError)
+                {
+                    <span class="text-danger small"><i class="bi bi-exclamation-circle me-1"></i>Save failed. Please try again.</span>
+                }
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary" @onclick="Reset" disabled="@isSaving">
+                    <i class="bi bi-x me-1"></i>Cancel
+                </button>
+                <button class="btn btn-success" @onclick="SaveRecipe"
+                        disabled="@(isSaving || !CanSave())">
+                    @if (isSaving)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                        <span>Saving…</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check-circle me-1"></i>
+                        <span>Save Recipe</span>
+                    }
+                </button>
+            </div>
+        </div>
+    }
+
+    @* ══════════════════════════════════════════════════════════════════════════
+       STATE 3 — Paste fallback
+       ══════════════════════════════════════════════════════════════════════════ *@
+    else if (state == ImportState.PasteFallback)
+    {
+        @if (!string.IsNullOrEmpty(importResult?.SourceUrl))
+        {
+            <div class="alert alert-warning d-flex align-items-center gap-2 py-2 mb-3 small">
+                <i class="bi bi-exclamation-triangle"></i>
+                <span>No structured recipe data was found at <strong>@importResult.SourceUrl</strong>. Edit the extracted text below and click <strong>Parse</strong>.</span>
+                <button class="btn btn-outline-secondary btn-sm ms-auto" @onclick="Reset">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Try another URL
+                </button>
+            </div>
+        }
+
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <label for="recipeName" class="form-label fw-semibold">Recipe Name</label>
+                <input id="recipeName" type="text" class="form-control mb-3"
+                       placeholder="Give this recipe a name"
+                       @bind="pasteName" @bind:event="oninput" maxlength="200" />
+
+                <label for="pasteBox" class="form-label fw-semibold">Recipe Text</label>
+                <textarea id="pasteBox"
+                          class="form-control font-monospace"
+                          rows="16"
+                          placeholder="Paste recipe text here — ingredients and steps will be detected automatically."
+                          @bind="pasteText"
+                          @bind:event="oninput">
+                </textarea>
+                <div class="form-text">
+                    Ingredients are detected as lines starting with a quantity (e.g. "2 cups flour").
+                    Steps are detected as numbered lines or separate paragraphs.
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 justify-content-end">
+            <button class="btn btn-outline-secondary" @onclick="Reset">Cancel</button>
+            <button class="btn btn-primary" @onclick="ParsePastedText"
+                    disabled="@(string.IsNullOrWhiteSpace(pasteText) || string.IsNullOrWhiteSpace(pasteName))">
+                <i class="bi bi-magic me-1"></i>Parse & Edit
+            </button>
+        </div>
+    }
+
+</div>
+
+@code {
+    // ── State machine ─────────────────────────────────────────────────────────
+    private enum ImportState { UrlEntry, Preview, PasteFallback }
+    private ImportState state = ImportState.UrlEntry;
+
+    // ── URL import ────────────────────────────────────────────────────────────
+    private string urlInput   = string.Empty;
+    private bool   isImporting;
+    private string fetchError = string.Empty;
+    private ImportedRecipeResult? importResult;
+
+    // ── Wizard / preview ──────────────────────────────────────────────────────
+    private RecipeWizardData? wizardData;
+    private bool isSaving;
+    private bool saveError;
+
+    // ── Paste fallback ────────────────────────────────────────────────────────
+    private string pasteText = string.Empty;
+    private string pasteName = string.Empty;
+
+    // ── URL import flow ───────────────────────────────────────────────────────
+
+    private async Task OnUrlKeyPress(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await StartImport();
+    }
+
+    private async Task StartImport()
+    {
+        if (string.IsNullOrWhiteSpace(urlInput)) return;
+
+        isImporting = true;
+        fetchError  = string.Empty;
+        importResult = null;
+
+        importResult = await service.ImportFromUrlAsync(urlInput.Trim());
+        isImporting  = false;
+
+        if (!importResult.Success || importResult.FetchError != null)
+        {
+            fetchError = importResult.FetchError ?? "Unknown error.";
+            return;
+        }
+
+        if (importResult.Recipe != null)
+        {
+            // Full or partial Schema.org parse — go straight to the editor
+            wizardData = BuildWizardData(importResult.Recipe);
+            state = ImportState.Preview;
+        }
+        else
+        {
+            // No structured data — go to paste fallback, pre-filled with extracted text
+            pasteText = importResult.FallbackText ?? string.Empty;
+            pasteName = string.Empty;
+            state = ImportState.PasteFallback;
+        }
+    }
+
+    private void GoToPasteFallback()
+    {
+        pasteText = string.Empty;
+        pasteName = string.Empty;
+        state = ImportState.PasteFallback;
+    }
+
+    // ── Paste fallback flow ───────────────────────────────────────────────────
+
+    private void ParsePastedText()
+    {
+        // Build a minimal RecipeDto from the pasted text by detecting
+        // ingredient lines (start with a number) and treating everything
+        // else as steps.
+        var dto = new RecipeDto { RecipeName = pasteName.Trim() };
+
+        var lines = pasteText
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+
+        foreach (var line in lines)
+        {
+            // Heuristic: starts with a digit → likely an ingredient line
+            if (Regex.IsMatch(line, @"^\d") && dto.Steps.Count == 0)
+            {
+                dto.Ingredients.Add(new RecipeIngredientDto
+                {
+                    Quantity   = 1,
+                    Ingredient = new IngredientDto { IngredientName = line }
+                });
+            }
+            else
+            {
+                dto.Steps.Add(new RecipeStepDto { Instruction = line });
+            }
+        }
+
+        wizardData = BuildWizardData(dto);
+
+        // If we came from a URL import, keep the importResult for the banner
+        if (importResult == null)
+            importResult = new ImportedRecipeResult { SourceUrl = string.Empty };
+
+        state = ImportState.Preview;
+    }
+
+    // ── Shared helpers ────────────────────────────────────────────────────────
+
+    private static RecipeWizardData BuildWizardData(RecipeDto dto)
+    {
+        return new RecipeWizardData
+        {
+            Recipe = dto,
+            WizardSteps = dto.Steps
+                .Select((s, i) => new StepWizardData
+                {
+                    StepNumber = i + 1,
+                    Text       = s.Instruction,
+                    ParsedData = new ParsedStepData
+                    {
+                        StepNumber   = i + 1,
+                        OriginalText = s.Instruction,
+                        Ingredients  = new List<string>()
+                    }
+                })
+                .ToList()
+        };
+    }
+
+    private void OnRecipeDataChanged(RecipeWizardData updated) => wizardData = updated;
+
+    private bool CanSave() =>
+        wizardData != null &&
+        !string.IsNullOrWhiteSpace(wizardData.Name) &&
+        wizardData.WizardSteps.Any(s => !string.IsNullOrWhiteSpace(s.Text));
+
+    private async Task SaveRecipe()
+    {
+        if (!CanSave() || wizardData == null) return;
+
+        isSaving  = true;
+        saveError = false;
+
+        wizardData.SyncToRecipe();
+
+        try
+        {
+            await service.CreateAsync(wizardData.Recipe);
+            nav.NavigateTo("/recipes");
+        }
+        catch
+        {
+            saveError = true;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Reset()
+    {
+        state        = ImportState.UrlEntry;
+        urlInput     = string.Empty;
+        fetchError   = string.Empty;
+        importResult = null;
+        wizardData   = null;
+        pasteText    = string.Empty;
+        pasteName    = string.Empty;
+        saveError    = false;
+    }
+}

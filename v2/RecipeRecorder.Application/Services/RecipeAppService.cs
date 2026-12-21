@@ -51,5 +51,38 @@ namespace RecipeRecorder.Application.Services
         {
             return await _client.GetFromJsonAsync<List<IngredientDto>>($"api/ingredients/search?query={query}&limit={limit}") ?? new List<IngredientDto>();
         }
+
+        public async Task<List<IngredientDto>> GetAllIngredientsAsync()
+        {
+            return await _client.GetFromJsonAsync<List<IngredientDto>>("api/ingredients") ?? new List<IngredientDto>();
+        }
+
+        public async Task<bool> ConsolidateIngredientsAsync(int keepId, List<int> mergeIds)
+        {
+            var request = new ConsolidateIngredientsRequest { KeepId = keepId, MergeIds = mergeIds };
+            var response = await _client.PostAsJsonAsync("api/ingredients/consolidate", request);
+            return response.IsSuccessStatusCode;
+        }
+
+        public async Task<ImportedRecipeResult> ImportFromUrlAsync(string url)
+        {
+            try
+            {
+                var response = await _client.PostAsJsonAsync("api/import/url", new { Url = url });
+                if (!response.IsSuccessStatusCode)
+                    return new ImportedRecipeResult
+                    {
+                        SourceUrl  = url,
+                        FetchError = $"Import API returned {(int)response.StatusCode}."
+                    };
+
+                return await response.Content.ReadFromJsonAsync<ImportedRecipeResult>()
+                       ?? new ImportedRecipeResult { SourceUrl = url, FetchError = "Empty response from import API." };
+            }
+            catch (Exception ex)
+            {
+                return new ImportedRecipeResult { SourceUrl = url, FetchError = ex.Message };
+            }
+        }
     }
 }

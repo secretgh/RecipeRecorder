@@ -18,6 +18,9 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "06_MAUI", "06_MAUI", "{FCE17639-AB02-4BA2-955E-ED7A532C0925}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "v2", "v2", "{D0250D61-D3D7-4D1A-90DD-AA5ED3F73315}"
+	ProjectSection(SolutionItems) = preProject
+		scripts\start-devtunnel.ps1 = scripts\start-devtunnel.ps1
+	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "v1", "v1", "{D818C92B-E6AD-4289-8C88-6DBC5632CF3E}"
 EndProject

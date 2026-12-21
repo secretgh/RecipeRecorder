@@ -73,7 +73,7 @@ The user controls the theme from the Config page (`/config`).
 | RecipeImport | `/recipes/import` | Import from URL (Schema.org JSON-LD) with manual paste fallback |
 | IngredientRegistry | `/ingredients` | Ingredient list with search, sort, multi-select, merge/consolidate |
 | Collections | `/collections` | Recipes grouped by tag — filterable cards, per-collection modal |
-| Config | `/config` | API URL setting, theme toggle, connection test |
+| Config | `/config` | API URL (read, save, reset, test), theme toggle |
 
 ## Key Architecture Files
 
@@ -99,6 +99,11 @@ The user controls the theme from the Config page (`/config`).
 | `Shared/Classes/RecipeWizardData.cs` | Shared | Wizard state wrapper around `RecipeDto` |
 | `Shared/DTOs/ConsolidateIngredientsRequest.cs` | Shared | Request body DTO for ingredient consolidation |
 | `SharedComponents/Services/ThemeService.cs` | Shared UI | Light/dark theme — localStorage persistence, Bootstrap 5.3 `data-bs-theme` |
+| `Application/Interfaces/IApiSettings.cs` | Application | Storage contract for the API base URL |
+| `Application/ApiUrl.cs` | Application | Validates and normalizes user-entered API URLs |
+| `SharedComponents/Services/LocalStorageApiSettings.cs` | Shared UI | `IApiSettings` for the web host (localStorage) |
+| `Maui/PreferencesApiSettings.cs` | MAUI | `IApiSettings` for the MAUI host (Preferences) |
+| `scripts/start-devtunnel.ps1` | Tooling | Creates and hosts a persistent Dev Tunnel for the API |
 | `SharedComponents/Pages/Home.razor` | UI | Dashboard |
 | `SharedComponents/Pages/Recipes/RecipeList.razor` | UI | Recipe list with filters |
 | `SharedComponents/Pages/Recipes/RecipeView.razor` | UI | Recipe detail with delete |
@@ -121,3 +126,4 @@ The user controls the theme from the Config page (`/config`).
 - [API — Controller & Program.cs](./api.md)
 - [Shared — DTOs & WizardData](./shared.md)
 - [Import — URL import & Schema.org parsing](./import.md)
+- [Dev Tunnels — reaching the API from a phone, and the API URL setting](./dev-tunnels.md)

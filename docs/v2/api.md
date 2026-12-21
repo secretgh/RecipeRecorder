@@ -92,6 +92,6 @@ Any header and any method are allowed within these origins.
 | Middleware | Purpose |
 |---|---|
 | `UseCors("AllowedOrigins")` | Apply CORS policy before any routing |
-| `UseHttpsRedirection` | Redirect HTTP to HTTPS |
+| `UseHttpsRedirection` | Redirect HTTP to HTTPS. **Skipped in Development** so Dev Tunnel traffic arriving on the HTTP port is not redirected to `localhost` |
 | `UseAuthorization` | Authorization middleware (no auth policies configured yet) |
 | `MapControllers` | Route HTTP requests to controller actions |

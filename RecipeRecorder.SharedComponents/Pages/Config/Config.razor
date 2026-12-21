@@ -1,9 +1,11 @@
 @page "/config"
-@using Microsoft.JSInterop
+@using System.Net.Http.Json
+@using RecipeRecorder.Application
 @using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
 @using RecipeRecorder.SharedComponents.Services
-@inject IRecipeService service
-@inject IJSRuntime js
+@inject IApiSettings apiSettings
+@inject HttpClient http
 @inject ThemeService themeService
 @implements IDisposable
 
@@ -14,7 +16,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h2 class="mb-0"><i class="bi bi-gear me-2"></i>Configuration</h2>
-            <p class="text-muted small mb-0">App settings — changes take effect immediately.</p>
+            <p class="text-muted small mb-0">App settings. Changes take effect immediately.</p>
         </div>
     </div>
 
@@ -31,7 +33,7 @@
                     <input id="apiUrl"
                            type="url"
                            class="form-control font-monospace"
-                           placeholder="https://localhost:7187/"
+                           placeholder="@apiSettings.DefaultBaseAddress"
                            @bind="apiUrl"
                            @bind:event="oninput" />
                     <button class="btn btn-outline-primary" type="button" @onclick="SaveApiUrl"
@@ -44,14 +46,21 @@
                     </button>
                 </div>
                 <div class="form-text">
-                    Used by the app to reach the RecipeRecorder API. Must end with a trailing slash.
-                    After saving, restart or refresh the app for changes to apply.
+                    Where this app sends its requests. Examples:
+                    <code>https://localhost:7187/</code> (PC browser),
+                    <code>https://10.0.2.2:7187/</code> (Android emulator),
+                    <code>https://abc123-5135.euw.devtunnels.ms/</code> (Dev Tunnel, any device).
+                    See the Dev Tunnels doc for setup.
                 </div>
+                @if (!string.IsNullOrEmpty(urlError))
+                {
+                    <div class="text-danger small mt-1"><i class="bi bi-exclamation-circle me-1"></i>@urlError</div>
+                }
             </div>
 
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-3 flex-wrap">
                 <button class="btn btn-outline-secondary btn-sm" @onclick="TestConnection"
-                        disabled="@isTesting">
+                        disabled="@(isTesting || string.IsNullOrWhiteSpace(apiUrl))">
                     @if (isTesting)
                     {
                         <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
@@ -64,20 +73,11 @@
                     }
                 </button>
 
-                @if (connectionStatus != ConnectionState.Unknown)
+                @if (testResult != null)
                 {
-                    @if (connectionStatus == ConnectionState.OK)
-                    {
-                        <span class="text-success small">
-                            <i class="bi bi-check-circle-fill me-1"></i>Connected — @recipeCount recipe(s) found
-                        </span>
-                    }
-                    else
-                    {
-                        <span class="text-danger small">
-                            <i class="bi bi-x-circle-fill me-1"></i>Could not reach the API at <code>@apiUrl</code>
-                        </span>
-                    }
+                    <span class="@(testOk ? "text-success" : "text-danger") small">
+                        <i class="bi @(testOk ? "bi-check-circle-fill" : "bi-x-circle-fill") me-1"></i>@testResult
+                    </span>
                 }
             </div>
 
@@ -124,10 +124,16 @@
                 <dd class="col-sm-8">RecipeRecorder v2</dd>
 
                 <dt class="col-sm-4">Architecture</dt>
-                <dd class="col-sm-8">Clean Architecture — Blazor WASM / MAUI Hybrid + ASP.NET Core REST API</dd>
+                <dd class="col-sm-8">Clean Architecture: Blazor WASM / MAUI Hybrid + ASP.NET Core REST API</dd>
 
-                <dt class="col-sm-4">Stored API URL</dt>
-                <dd class="col-sm-8"><code>@(savedApiUrl ?? "default (localhost:7187)")</code></dd>
+                <dt class="col-sm-4">API URL in use</dt>
+                <dd class="col-sm-8">
+                    <code>@(savedApiUrl ?? apiSettings.DefaultBaseAddress.ToString())</code>
+                    @if (savedApiUrl == null)
+                    {
+                        <span class="text-muted">(default)</span>
+                    }
+                </dd>
 
                 <dt class="col-sm-4">Theme</dt>
                 <dd class="col-sm-8">@(themeService.IsDark ? "Dark" : "Light")</dd>
@@ -140,13 +146,11 @@
 @* ── Toast feedback ─────────────────────────────────────────────────────────── *@
 @if (!string.IsNullOrEmpty(toastMessage))
 {
-    <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 2000;">
-        <div class="toast show align-items-center @(toastIsError ? "text-bg-danger" : "text-bg-success")"
-             role="alert" aria-live="assertive">
+    <div class="position-fixed end-0 p-3 toast-container-offset" style="z-index: 2000; bottom: calc(64px + env(safe-area-inset-bottom, 0px));">
+        <div class="toast show align-items-center text-bg-success" role="alert" aria-live="assertive">
             <div class="d-flex">
                 <div class="toast-body">
-                    <i class="@(toastIsError ? "bi bi-x-circle" : "bi bi-check-circle") me-2"></i>
-                    @toastMessage
+                    <i class="bi bi-check-circle me-2"></i>@toastMessage
                 </div>
                 <button type="button" class="btn-close btn-close-white me-2 m-auto"
                         @onclick="ClearToast"></button>
@@ -156,101 +160,100 @@
 }
 
 @code {
-    private const string ApiUrlStorageKey = "rr_api_base_url";
-    private const string DefaultApiUrl    = "https://localhost:7187/";
-
-    private string apiUrl      = DefaultApiUrl;
+    private string apiUrl = string.Empty;
     private string? savedApiUrl;
+    private string? urlError;
 
     private bool isTesting;
-
-    private enum ConnectionState { Unknown, OK, Failed }
-    private ConnectionState connectionStatus = ConnectionState.Unknown;
-    private int recipeCount;
+    private string? testResult;
+    private bool testOk;
 
     private string toastMessage = string.Empty;
-    private bool toastIsError;
-
-    // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     protected override async Task OnInitializedAsync()
     {
         themeService.OnChanged += StateHasChanged;
 
-        try
-        {
-            savedApiUrl = await js.InvokeAsync<string?>("localStorage.getItem", ApiUrlStorageKey);
-            apiUrl = savedApiUrl ?? DefaultApiUrl;
-        }
-        catch
-        {
-            // localStorage unavailable (e.g. pre-render); use default
-            apiUrl = DefaultApiUrl;
-        }
+        savedApiUrl = await apiSettings.GetSavedAsync();
+        apiUrl = savedApiUrl ?? apiSettings.DefaultBaseAddress.ToString();
     }
 
     public void Dispose() => themeService.OnChanged -= StateHasChanged;
 
-    // ── Actions ───────────────────────────────────────────────────────────────
-
     private async Task SaveApiUrl()
     {
-        if (string.IsNullOrWhiteSpace(apiUrl)) return;
+        urlError = null;
 
-        // Ensure trailing slash
-        if (!apiUrl.EndsWith('/'))
-            apiUrl += '/';
+        if (!ApiUrl.TryNormalize(apiUrl, out var normalized, out var error))
+        {
+            urlError = error;
+            return;
+        }
 
-        try
-        {
-            await js.InvokeVoidAsync("localStorage.setItem", ApiUrlStorageKey, apiUrl);
-            savedApiUrl = apiUrl;
-            connectionStatus = ConnectionState.Unknown;
-            ShowToast("API URL saved. Refresh the app to apply the new address.", isError: false);
-        }
-        catch
-        {
-            ShowToast("Failed to save — localStorage may not be available.", isError: true);
-        }
+        await apiSettings.SetAsync(normalized);
+        savedApiUrl = normalized;
+        apiUrl = normalized;
+        testResult = null;
+        toastMessage = "API URL saved. It applies to the next request.";
     }
 
     private async Task ResetApiUrl()
     {
-        apiUrl = DefaultApiUrl;
-        await js.InvokeVoidAsync("localStorage.removeItem", ApiUrlStorageKey);
+        await apiSettings.SetAsync(null);
         savedApiUrl = null;
-        connectionStatus = ConnectionState.Unknown;
-        ShowToast("API URL reset to default.", isError: false);
+        apiUrl = apiSettings.DefaultBaseAddress.ToString();
+        urlError = null;
+        testResult = null;
+        toastMessage = "API URL reset to the default.";
     }
 
+    /// <summary>Tests the URL currently typed in the box, saved or not.</summary>
     private async Task TestConnection()
     {
-        isTesting = true;
-        connectionStatus = ConnectionState.Unknown;
-        recipeCount = 0;
+        urlError = null;
+        testResult = null;
 
+        if (!ApiUrl.TryNormalize(apiUrl, out var normalized, out var error))
+        {
+            urlError = error;
+            return;
+        }
+
+        isTesting = true;
         try
         {
-            var recipes = await service.GetAllAsync();
-            recipeCount = recipes.Count;
-            connectionStatus = ConnectionState.OK;
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(normalized), "api/recipes"));
+            request.Headers.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var response = await http.SendAsync(request, cts.Token);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var recipes = await response.Content.ReadFromJsonAsync<List<RecipeDto>>(cancellationToken: cts.Token);
+                testOk = true;
+                testResult = $"Connected. {recipes?.Count ?? 0} recipe(s) found.";
+            }
+            else
+            {
+                testOk = false;
+                testResult = $"The server answered HTTP {(int)response.StatusCode} {response.ReasonPhrase}.";
+            }
         }
-        catch
+        catch (OperationCanceledException)
         {
-            connectionStatus = ConnectionState.Failed;
+            testOk = false;
+            testResult = "Timed out after 10 seconds. Is the API (and the tunnel) running?";
+        }
+        catch (Exception ex)
+        {
+            testOk = false;
+            testResult = $"Could not connect: {ex.Message}";
         }
         finally
         {
             isTesting = false;
         }
-    }
-
-    // ── Toast helpers ─────────────────────────────────────────────────────────
-
-    private void ShowToast(string message, bool isError)
-    {
-        toastMessage = message;
-        toastIsError = isError;
     }
 
     private void ClearToast() => toastMessage = string.Empty;

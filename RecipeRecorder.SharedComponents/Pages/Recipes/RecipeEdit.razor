@@ -27,6 +27,12 @@
                         <i class="bi bi-exclamation-triangle me-1"></i>
                         This action is <strong>irreversible</strong>. The recipe will be permanently removed.
                     </div>
+                    @if (deleteError != null)
+                    {
+                        <div class="alert alert-warning small mt-2 mb-0">
+                            <i class="bi bi-exclamation-circle me-1"></i>@deleteError
+                        </div>
+                    }
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary"
@@ -138,13 +144,22 @@ else
     // ── Delete modal ──────────────────────────────────────────────────────────
     private bool showDeleteModal;
     private bool isDeleting;
+    private string? deleteError;
 
     protected override async Task OnParametersSetAsync()
     {
         isLoading = true;
         loadError = false;
 
-        var dto = await service.GetByIdAsync(Id);
+        RecipeDto? dto = null;
+        try
+        {
+            dto = await service.GetByIdAsync(Id);
+        }
+        catch
+        {
+            // Network or server failure: fall through to the "could not be loaded" state.
+        }
 
         if (dto == null)
         {
@@ -203,7 +218,15 @@ else
         // Flush all wizard state into recipeData.Recipe (same pattern as RecipeWizardRoot)
         recipeData.SyncToRecipe();
 
-        var success = await service.UpdateAsync(Id, recipeData.Recipe);
+        var success = false;
+        try
+        {
+            success = await service.UpdateAsync(Id, recipeData.Recipe);
+        }
+        catch
+        {
+            // Network or server failure: handled below as a failed save.
+        }
 
         isSaving = false;
 
@@ -234,18 +257,35 @@ else
 
     // ── Delete modal ──────────────────────────────────────────────────────────
 
-    private void OpenDeleteModal() => showDeleteModal = true;
+    private void OpenDeleteModal()
+    {
+        deleteError = null;
+        showDeleteModal = true;
+    }
+
     private void CloseDeleteModal() => showDeleteModal = false;
 
     private async Task ConfirmDelete()
     {
         isDeleting = true;
-        var success = await service.DeleteAsync(Id);
-        isDeleting = false;
+        deleteError = null;
+        try
+        {
+            if (await service.DeleteAsync(Id))
+            {
+                nav.NavigateTo("/recipes");
+                return;
+            }
 
-        if (success)
-            nav.NavigateTo("/recipes");
-        else
-            CloseDeleteModal();
+            deleteError = "The recipe could not be deleted. It may already have been removed.";
+        }
+        catch (Exception ex)
+        {
+            deleteError = $"Could not reach the API: {ex.Message}";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
     }
 }

@@ -19,12 +19,10 @@ public static class MauiProgram
 
         builder.Services.AddMauiBlazorWebView();
 
-        // HTTP client pointing at the API — same approach as the web project.
-        // The base address can be overridden by the user via the Config page
-        // (stored in localStorage / Preferences) in a future iteration.
-        builder.Services.AddScoped(sp =>
-            new HttpClient { BaseAddress = new Uri("https://localhost:7187/") });
-
+        // The API base address is not fixed here. RecipeAppService reads it from
+        // IApiSettings on every request, and the user edits it on the Config page.
+        builder.Services.AddScoped(_ => new HttpClient());
+        builder.Services.AddSingleton<IApiSettings, PreferencesApiSettings>();
         builder.Services.AddScoped<IRecipeService, RecipeAppService>();
 
         // Theme persistence — scoped so each BlazorWebView gets its own instance.

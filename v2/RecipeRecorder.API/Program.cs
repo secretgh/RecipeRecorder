@@ -47,7 +47,12 @@ var app = builder.Build();
 
 app.UseCors("AllowedOrigins");
 
-app.UseHttpsRedirection();
+// Development only: Dev Tunnels forward to the plain-HTTP port, and redirecting those
+// requests to https://localhost would break remote clients. The tunnel itself serves HTTPS.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 

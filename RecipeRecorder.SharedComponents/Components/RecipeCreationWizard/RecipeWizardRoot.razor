@@ -41,6 +41,12 @@
             </div>        
         }    
     </div>    
+    @if (saveError != null)
+    {
+        <div class="alert alert-danger mt-3 mb-0">
+            <i class="bi bi-exclamation-triangle me-2"></i>@saveError
+        </div>
+    }
     <div class="wizard-navigation mt-4 d-flex justify-content-between">
         <button type="button" class="btn btn-secondary @(currentStep == 1 ? "invisible" : "")" @onclick="PreviousStep">
             <i class="bi bi-arrow-left me-1"></i> Previous        
@@ -51,7 +57,7 @@
             </button>        
         }        
         else{
-            <button type="button" class="btn btn-success" @onclick="SaveRecipe" disabled="@(!CanSaveRecipe())">
+            <button type="button" class="btn btn-success" @onclick="SaveRecipe" disabled="@(isSaving || !CanSaveRecipe())">
                 <i class="bi bi-check-circle me-1"></i> Save Recipe
             </button>        
         }    
@@ -59,7 +65,9 @@
 </div>
 
 @code {
-    [Parameter] public EventCallback<RecipeWizardData> OnRecipeSaved { get; set; }  
+    [Parameter] public EventCallback<RecipeWizardData> OnRecipeSaved { get; set; }
+    private bool isSaving;
+    private string? saveError;  
     private int currentStep = 1;    
     private const int totalSteps = 2;    
     private RecipeWizardData recipeData = new();    
@@ -100,7 +108,23 @@
             // Flush all wizard state (steps, name, description) into
             // recipeData.Recipe before handing it off to the parent page.
             recipeData.SyncToRecipe();
-            await OnRecipeSaved.InvokeAsync(recipeData);
+            isSaving = true;
+            saveError = null;
+            try
+            {
+                await OnRecipeSaved.InvokeAsync(recipeData);
+            }
+            catch (Exception ex)
+            {
+                // Stay on the wizard so the user's input is not lost.
+                saveError = $"The recipe could not be saved: {ex.Message}";
+                return;
+            }
+            finally
+            {
+                isSaving = false;
+            }
+
             nav.NavigateTo("/recipes");
         }    
     }

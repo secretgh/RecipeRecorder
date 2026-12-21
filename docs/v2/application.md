@@ -110,11 +110,11 @@ Central mapping helper. Converts a fully-loaded `Recipe` entity (including all n
 **Implements:** `IRecipeService`  
 **Dependencies:** `HttpClient`
 
-Runs inside `RecipeRecorder.Web` (Blazor WASM) and `RecipeRecorder.Maui`. Makes HTTP calls to `RecipeRecorder.API`. The `HttpClient` base address is hard-coded to `https://localhost:7187/` (the API's development URL).
+Runs inside `RecipeRecorder.Web` (Blazor WASM) and `RecipeRecorder.Maui`. Makes HTTP calls to `RecipeRecorder.API`. The API base address is not fixed: it comes from `IApiSettings` and is read on every request (see [Dev Tunnels and API Connection Settings](./dev-tunnels.md)).
 
-### Constructor: `RecipeAppService(HttpClient client)`
-Sets the `HttpClient.BaseAddress`.  
-**Registered by:** `Web/Program.cs` → `builder.Services.AddScoped<IRecipeService, RecipeAppService>()`
+### Constructor: `RecipeAppService(HttpClient client, IApiSettings settings)`
+Stores both. Adds the `X-Tunnel-Skip-AntiPhishing-Page` header so Dev Tunnels does not return its browser warning page. Each method builds an absolute URI from `IApiSettings.GetBaseAddressAsync()` and does not set `HttpClient.BaseAddress`.  
+**Registered by:** `Web/Program.cs` and `Maui/MauiProgram.cs` → `AddScoped<IRecipeService, RecipeAppService>()`, alongside the host's own `IApiSettings`.
 
 ---
 

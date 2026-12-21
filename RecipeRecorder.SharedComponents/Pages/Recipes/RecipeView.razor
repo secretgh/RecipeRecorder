@@ -24,6 +24,12 @@
                         <i class="bi bi-exclamation-triangle me-1"></i>
                         This action is <strong>irreversible</strong>. The recipe will be permanently removed.
                     </div>
+                    @if (deleteError != null)
+                    {
+                        <div class="alert alert-warning small mt-2 mb-0">
+                            <i class="bi bi-exclamation-circle me-1"></i>@deleteError
+                        </div>
+                    }
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary"
@@ -57,6 +63,17 @@
         <div class="spinner-border text-primary" role="status">
             <span class="visually-hidden">Loading…</span>
         </div>
+    </div>
+}
+else if (loadError != null)
+{
+    <div class="container mt-4">
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle me-2"></i>@loadError
+        </div>
+        <a href="/recipes" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-left me-1"></i>Back to Recipes
+        </a>
     </div>
 }
 else if (recipe == null)
@@ -182,6 +199,7 @@ else
     // ── Delete modal ──────────────────────────────────────────────────────────
     private bool showDeleteModal;
     private bool isDeleting;
+    private string? deleteError;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -201,19 +219,36 @@ else
         }
     }
 
-    private void OpenDeleteModal() => showDeleteModal = true;
+    private void OpenDeleteModal()
+    {
+        deleteError = null;
+        showDeleteModal = true;
+    }
+
     private void CloseDeleteModal() => showDeleteModal = false;
 
     private async Task ConfirmDelete()
     {
         isDeleting = true;
-        var success = await service.DeleteAsync(Id);
-        isDeleting = false;
+        deleteError = null;
+        try
+        {
+            if (await service.DeleteAsync(Id))
+            {
+                nav.NavigateTo("/recipes");
+                return;
+            }
 
-        if (success)
-            nav.NavigateTo("/recipes");
-        else
-            CloseDeleteModal(); // leave the user on the page; the recipe may already be gone
+            deleteError = "The recipe could not be deleted. It may already have been removed.";
+        }
+        catch (Exception ex)
+        {
+            deleteError = $"Could not reach the API: {ex.Message}";
+        }
+        finally
+        {
+            isDeleting = false;
+        }
     }
 
     /// <summary>

@@ -252,9 +252,20 @@
     private async Task LoadIngredients()
     {
         isLoading = true;
-        allIngredients = await service.GetAllIngredientsAsync();
-        ApplyFilters();
-        isLoading = false;
+        try
+        {
+            allIngredients = await service.GetAllIngredientsAsync();
+            ApplyFilters();
+        }
+        catch (Exception ex)
+        {
+            feedbackMessage = $"Could not load ingredients: {ex.Message}";
+            feedbackIsError = true;
+        }
+        finally
+        {
+            isLoading = false;
+        }
     }
 
     // ── Filtering ─────────────────────────────────────────────────────────────
@@ -340,7 +351,17 @@
         isConsolidating = true;
 
         var mergeIds = selectedIds.Where(id => id != keepId).ToList();
-        var success = await service.ConsolidateIngredientsAsync(keepId, mergeIds);
+        bool success;
+        string? errorDetail = null;
+        try
+        {
+            success = await service.ConsolidateIngredientsAsync(keepId, mergeIds);
+        }
+        catch (Exception ex)
+        {
+            success = false;
+            errorDetail = ex.Message;
+        }
 
         isConsolidating = false;
         CloseConsolidateModal();
@@ -354,7 +375,9 @@
         }
         else
         {
-            feedbackMessage = "Consolidation failed. Please try again.";
+            feedbackMessage = errorDetail == null
+                ? "Consolidation failed. Please try again."
+                : $"Consolidation failed: {errorDetail}";
             feedbackIsError = true;
         }
     }

@@ -117,3 +117,12 @@ The **Save** button calls `SyncToRecipe()` then `service.CreateAsync(wizardData.
 - Sites without Schema.org markup (some blogs, PDFs, behind-subscription sites) fall back to text extraction.
 - The ingredient parser handles common patterns but will not perfectly parse every format — partial results are always editable before saving.
 - Schema.org `recipeYield`, `cookTime`, `prepTime`, and `nutrition` are intentionally ignored — the domain model has no corresponding fields.
+
+
+---
+
+## Photo import
+
+The paste screen (reached from "paste recipe text manually" or "read a recipe photo") can fill its text box from photos of a recipe, using a free OCR engine on the device. "Parse & Edit" now uses `RecipeTextParser`, which detects `Ingredients` and `Directions` headings, numbered steps and quantity lines, instead of treating every line that starts with a digit as an ingredient. The same parser is used for pasted text and for the fallback text of a URL import. Full details: [photo-import.md](./photo-import.md).
+
+The parser also reads fonts: pasting from a web page or document keeps large text as `# Title` and bold lines as `## Heading` (see the paste script `pasteFormat.js`), and it marks every ingredient mentioned in the steps with `#`. Details in [photo-import.md](./photo-import.md).

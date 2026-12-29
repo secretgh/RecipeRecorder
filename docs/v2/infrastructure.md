@@ -27,6 +27,9 @@ Accepts EF Core options. Connection string is supplied via `API/Program.cs`.
 | `RecipeIngredients` | `RecipeIngredient` | Via `Set<RecipeIngredient>()` |
 | `RecipeSteps` | `RecipeStep` | Via `Set<RecipeStep>()` |
 | `RecipeTags` | `RecipeTag` | Via `Set<RecipeTag>()` |
+| `RecipeBooks` | `RecipeBook` | Via `Set<RecipeBook>()` |
+| `RecipeBookTags` | `RecipeBookTag` | Via `Set<RecipeBookTag>()` |
+| `RecipeBookRecipes` | `RecipeBookRecipe` | Via `Set<RecipeBookRecipe>()` |
 
 ### `OnModelCreating(ModelBuilder modelBuilder)`
 Configures all entity shapes and relationships:
@@ -38,6 +41,9 @@ Configures all entity shapes and relationships:
 | `RecipeIngredient` | PK on `IngId`; required `Quantity` |
 | `RecipeStep` | PK on `Id`; required `Instruction` |
 | `RecipeTag` | PK on `Id`; required `Tag` |
+| `RecipeBook` | PK on `Id`; required `Name` (max 100) and `CoverColor` (max 7); `Description` max 1000; cascade-delete for `Tags` and `Recipes` (FK = `RecipeBookId`) |
+| `RecipeBookTag` | PK on `Id`; required `Tag` (max 100); unique index on (`RecipeBookId`, `Tag`) |
+| `RecipeBookRecipe` | PK on `Id`; unique index on (`RecipeBookId`, `RecipeId`); FK to `Recipe` with cascade delete, so deleting a recipe removes its book entries |
 
 **Used by:** Called internally by EF Core during model initialization.
 
@@ -165,3 +171,47 @@ Returns `true` on success.
 
 #### `NormalizeName(string name)` → `string` _(private static)_
 Trims and lowercases the name. Used internally before any name-based query or insert.
+
+
+---
+
+## RecipeRepo additions
+
+#### `GetTagsByRecipeAsync()` → `Task<Dictionary<int, IReadOnlyCollection<string>>>`
+Returns every recipe id mapped to its tag names (an empty collection for untagged recipes). Reads only ids and tag text with `AsNoTracking`, so it is cheaper than `GetAllAsync()`. Returns an empty dictionary when the DB is down.  
+**Called by:** `RecipeBookAPIService`
+
+---
+
+## RecipeBookRepo
+**File:** `Infrastructure/Repos/RecipeBookRepo.cs`  
+**Implements:** `IRecipeBookRepo`  
+**Dependencies:** `RecipeDbContext`  
+**Registered by:** `API/Program.cs` → `AddScoped<IRecipeBookRepo, RecipeBookRepo>()`
+
+Same DB-down behavior as the other repos (`ConnectionChecker.IsDBUp()` first, empty or null results otherwise).
+
+| Method | Description |
+|---|---|
+| `GetAllAsync()` | Books with `Tags` and `Recipes` included (split query), ordered by name |
+| `GetByIdAsync(int id)` | One book with `Tags` and `Recipes`, tracked by EF |
+| `AddAsync(RecipeBook)` | Add and save; EF assigns the id |
+| `UpdateAsync(RecipeBook)` | Calls `SaveChangesAsync()` only. The book is already tracked from `GetByIdAsync`, so EF saves the added, changed and removed child rows. `DbSet.Update()` is not used because it mishandles new children of a tracked graph |
+| `DeleteAsync(int id)` | Removes the book; tags and entries cascade |
+
+---
+
+## Migrations
+Migrations live in `Infrastructure/Migrations`. The API does not apply them on start-up. Run `dotnet ef database update` as described in [recipe-books.md](./recipe-books.md#applying-the-migration). The `dotnet-ef` tool is pinned as a local tool in `v2/.config/dotnet-tools.json` (`dotnet tool restore`).
+
+| Migration | Adds |
+|---|---|
+| `20250817165958_InitCreate` | Initial schema |
+| `20250826230733_IngredientsEdit` | Ingredient normalized name |
+| `20261222182626_RecipeBooks` | `RecipeBooks`, `RecipeBookTags`, `RecipeBookRecipes` tables and indexes |
+
+
+---
+
+## RecipeDbContext and the phone database
+`RecipeDbContext` has a second, `protected` constructor taking non-generic `DbContextOptions`. `RecipeRecorder.Local.LocalDbContext` derives from it for the phone's SQLite database and adds a `SyncLinks` table. The same repositories (`RecipeRepo`, `IngredientRepo`, `RecipeBookRepo`) run unchanged on SQLite. The SQL Server migrations apply to SQL Server only. See [phone-database-and-sync.md](./phone-database-and-sync.md).

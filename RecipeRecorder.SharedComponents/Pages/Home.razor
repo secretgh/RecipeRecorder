@@ -1,8 +1,10 @@
 @page "/"
 @using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Application.Services
 @using RecipeRecorder.Shared.DTOs
 @inject IRecipeService service
 @inject NavigationManager nav
+@inject IServiceProvider services
 
 <PageTitle>RecipeRecorder</PageTitle>
 
@@ -14,9 +16,7 @@
             <h1 class="mb-0"><i class="bi bi-book me-2"></i>RecipeRecorder</h1>
             <p class="text-muted mb-0">Your personal recipe collection.</p>
         </div>
-        <button class="btn btn-primary" @onclick="@(() => nav.NavigateTo("/recipes/create"))">
-            <i class="bi bi-plus-circle me-1"></i>New Recipe
-        </button>
+        <RecipeRecorder.SharedComponents.Components.NewRecipeMenu />
     </div>
 
     @if (isLoading)
@@ -42,6 +42,66 @@
     else
     {
         @* ── Stats row ─────────────────────────────────────────────────────── *@
+        @* Kitchen score: the sum of every recipe's score, with a level to climb. No maximum. *@
+        @if (score != null)
+        {
+            var remaining = Math.Max(0, score.Level.NextAt - score.GlobalScore);
+            <div class="card shadow-sm border-0 text-white mb-4" style="background:linear-gradient(135deg,#6f42c1,#d63384)">
+                <div class="card-body">
+                    <div class="row align-items-center g-4">
+                        <div class="col-md-5 text-center text-md-start">
+                            <div class="small text-uppercase" style="opacity:.85;letter-spacing:.08em">
+                                <i class="bi bi-trophy-fill me-1"></i>Kitchen score
+                            </div>
+                            <div class="display-3 fw-bold lh-1">@score.GlobalScore.ToString("N0")</div>
+                            <div class="fs-5 mt-1">
+                                @score.Level.Name
+                                <span class="badge bg-light text-dark ms-1">Level @score.Level.Number</span>
+                            </div>
+                        </div>
+                        <div class="col-md-7">
+                            <div class="d-flex justify-content-between small mb-1" style="opacity:.9">
+                                <span>@score.Level.StartsAt.ToString("N0")</span>
+                                <span>@score.Level.NextName at @score.Level.NextAt.ToString("N0")</span>
+                            </div>
+                            <div class="progress" style="height:14px" role="progressbar" aria-valuenow="@score.Level.ProgressPercent" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning"
+                                     style="width:@(score.Level.ProgressPercent)%"></div>
+                            </div>
+                            <div class="small mt-1" style="opacity:.9">
+                                @(remaining == 0 ? "Level up!" : $"{remaining:N0} more point{(remaining == 1 ? "" : "s")} to {score.Level.NextName}")
+                            </div>
+
+                            <div class="row text-center g-2 mt-2">
+                                <div class="col-3"><div class="fw-bold fs-5">@score.AverageScore.ToString("0.#")</div><div class="small" style="opacity:.85">Average score</div></div>
+                                <div class="col-3"><div class="fw-bold fs-5">@score.DistinctIngredientsUsed</div><div class="small" style="opacity:.85">Ingredients used</div></div>
+                                <div class="col-3"><div class="fw-bold fs-5">@score.Steps</div><div class="small" style="opacity:.85">Steps</div></div>
+                                <div class="col-3"><div class="fw-bold fs-5">@score.Words.ToString("N0")</div><div class="small" style="opacity:.85">Words</div></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (score.Top.Any())
+                    {
+                        <hr class="border-light opacity-50" />
+                        <div class="small text-uppercase mb-2" style="opacity:.85;letter-spacing:.08em">Top scoring recipes</div>
+                        <div class="d-flex flex-wrap gap-2">
+                            @foreach (var (top, rank) in score.Top.Select((t, i) => (t, i + 1)))
+                            {
+                                <a href="/recipes/@top.Id" class="badge bg-light text-dark text-decoration-none fs-6 fw-normal">
+                                    <span class="fw-bold">#@rank</span> @top.Name
+                                    <span class="badge @RecipeScore.TierFor(top.Score).BadgeClass ms-1">@top.Score.ToString("N0")</span>
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    <div class="small mt-3" style="opacity:.8">
+                        Recipe score = (ingredients + steps) &times; (1 + words &divide; 100). It has no maximum, and your kitchen score is the total of all your recipes.
+                    </div>
+                </div>
+            </div>
+        }
         <div class="row g-3 mb-4">
             <div class="col-sm-6 col-md-3">
                 <div class="card text-center shadow-sm h-100">
@@ -101,6 +161,9 @@
                                 <i class="bi bi-journal-plus display-6 d-block mb-2"></i>
                                 No recipes yet.
                                 <a href="/recipes/create" class="ms-1">Create your first one!</a>
+                                <div class="small mt-1">
+                                    Or <a href="/recipes/import?mode=url">import from a web link</a>@if (hasPhotoReader){<text>, <a href="/recipes/import?mode=photo">take a photo of one</a></text>}.
+                                </div>
                             </div>
                         }
                         else
@@ -125,7 +188,11 @@
                                                     }
                                                 </div>
                                             </div>
-                                            <span class="text-muted small text-nowrap ms-2">
+                                            <span class="text-muted small text-nowrap ms-2 text-end">
+                                                @{ var recipeScore = RecipeScore.Calculate(recipe); }
+                                                <span class="badge @RecipeScore.TierFor(recipeScore).BadgeClass me-1" title="@RecipeScore.TierFor(recipeScore).Name">
+                                                    <i class="bi @RecipeScore.TierFor(recipeScore).Icon me-1"></i>@recipeScore.ToString("N0")
+                                                </span>
                                                 @recipe.Steps.Count step@(recipe.Steps.Count == 1 ? "" : "s")
                                             </span>
                                         </div>
@@ -149,8 +216,17 @@
                         <a href="/recipes/create" class="list-group-item list-group-item-action">
                             <i class="bi bi-plus-circle me-2 text-primary"></i>Create a recipe
                         </a>
-                        <a href="/recipes/import" class="list-group-item list-group-item-action">
+                        <a href="/recipes/import?mode=url" class="list-group-item list-group-item-action">
                             <i class="bi bi-cloud-download me-2 text-primary"></i>Import from web
+                        </a>
+                        @if (hasPhotoReader)
+                        {
+                            <a href="/recipes/import?mode=photo" class="list-group-item list-group-item-action">
+                                <i class="bi bi-camera me-2 text-primary"></i>Add a recipe from a photo
+                            </a>
+                        }
+                        <a href="/recipes/import?mode=text" class="list-group-item list-group-item-action">
+                            <i class="bi bi-clipboard me-2 text-primary"></i>Paste recipe text
                         </a>
                         <a href="/recipes" class="list-group-item list-group-item-action">
                             <i class="bi bi-journal-text me-2 text-secondary"></i>Browse recipes
@@ -158,8 +234,8 @@
                         <a href="/ingredients" class="list-group-item list-group-item-action">
                             <i class="bi bi-basket me-2 text-success"></i>Manage ingredients
                         </a>
-                        <a href="/collections" class="list-group-item list-group-item-action">
-                            <i class="bi bi-collection me-2 text-info"></i>Recipe collections
+                        <a href="/books" class="list-group-item list-group-item-action">
+                            <i class="bi bi-book me-2 text-info"></i>Recipe books
                         </a>
                     </div>
                 </div>
@@ -176,7 +252,7 @@
                                 @foreach (var (tag, count) in topTags)
                                 {
                                     <button class="btn btn-outline-secondary btn-sm"
-                                            @onclick="@(() => nav.NavigateTo($"/collections/{Uri.EscapeDataString(tag)}"))">
+                                            @onclick="@(() => nav.NavigateTo($"/recipes?tag={Uri.EscapeDataString(tag)}"))">
                                         @tag
                                         <span class="badge bg-secondary ms-1">@count</span>
                                     </button>
@@ -197,14 +273,17 @@
     private List<IngredientDto> ingredients = new();
     private bool isLoading = true;
     private string? loadError;
+    private bool hasPhotoReader;
 
     private List<RecipeDto> recentRecipes = new();
     private int uniqueTagCount;
     private int totalStepCount;
+    private RecipeScore.Summary? score;
     private List<(string Tag, int Count)> topTags = new();
 
     protected override async Task OnInitializedAsync()
     {
+        hasPhotoReader = services.GetService(typeof(IPhotoTextRecognizer)) != null;
         try
         {
             var recipesTask     = service.GetAllAsync();
@@ -225,6 +304,7 @@
         // Derived stats
         recentRecipes  = recipes.TakeLast(8).Reverse().ToList();
         totalStepCount = recipes.Sum(r => r.Steps.Count);
+        score          = RecipeScore.Summarize(recipes);
 
         var allTags = recipes.SelectMany(r => r.Tags.Select(t => t.Tag)).ToList();
         uniqueTagCount = allTags.Distinct(StringComparer.OrdinalIgnoreCase).Count();

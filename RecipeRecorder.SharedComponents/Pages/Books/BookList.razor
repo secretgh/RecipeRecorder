@@ -1,0 +1,161 @@
+@page "/books"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.Books
+@inject IRecipeBookService bookService
+@inject IRecipeService recipeService
+
+<PageTitle>Recipe Books</PageTitle>
+
+<div class="container mt-4 books-page">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-book me-2"></i>Recipe Books</h2>
+            <p class="text-muted small mb-0">Books you build from tags, hand-picked recipes, or both.</p>
+        </div>
+        <a href="/books/create" class="btn btn-primary">
+            <i class="bi bi-plus-circle me-1"></i>New Book
+        </a>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else if (loadError != null)
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle me-2"></i>@loadError
+        </div>
+    }
+    else
+    {
+        @if (topTags.Any())
+        {
+            <div class="card shadow-sm mb-4">
+                <div class="card-body py-2">
+                    <span class="small text-muted me-2"><i class="bi bi-lightning-charge me-1"></i>Start a book from a tag:</span>
+                    @foreach (var (tag, count) in topTags)
+                    {
+                        <a href="/books/create?tag=@Uri.EscapeDataString(tag)" class="btn btn-outline-secondary btn-sm me-1 mb-1">
+                            @tag <span class="badge bg-secondary ms-1">@count</span>
+                        </a>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (!books.Any())
+        {
+            <div class="alert alert-info">
+                You have no recipe books yet.
+                <a href="/books/create" class="ms-1">Create your first book</a>.
+            </div>
+        }
+        else
+        {
+            <div class="mb-3">
+                <div class="input-group" style="max-width: 360px;">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control" placeholder="Filter books..."
+                           @bind="filterText" @bind:event="oninput" />
+                    @if (!string.IsNullOrEmpty(filterText))
+                    {
+                        <button class="btn btn-outline-secondary" type="button" @onclick="@(() => filterText = string.Empty)">
+                            <i class="bi bi-x"></i>
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div class="row g-3">
+                @foreach (var book in FilteredBooks())
+                {
+                    <div class="col-sm-6 col-lg-4">
+                        <a href="/books/@book.Id" class="text-decoration-none">
+                            <div class="card shadow-sm h-100 overflow-hidden">
+                                <div class="p-3" style="background:@book.CoverColor;color:@BookCover.TextColor(book.CoverColor)">
+                                    <div class="d-flex justify-content-between align-items-start">
+                                        <h5 class="mb-0 text-break">@book.Name</h5>
+                                        <span class="badge bg-light text-dark rounded-pill ms-2">@book.RecipeIds.Count</span>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    @if (!string.IsNullOrWhiteSpace(book.Description))
+                                    {
+                                        <p class="card-text text-muted small">
+                                            @(book.Description.Length > 100 ? book.Description[..100] + "..." : book.Description)
+                                        </p>
+                                    }
+                                    <p class="small text-muted mb-1">
+                                        @book.RecipeIds.Count recipe@(book.RecipeIds.Count == 1 ? "" : "s")
+                                    </p>
+                                    @if (book.Tags.Any())
+                                    {
+                                        <div>
+                                            @foreach (var tag in book.Tags.Take(4))
+                                            {
+                                                <span class="badge rounded-pill bg-secondary me-1">@tag</span>
+                                            }
+                                            @if (book.Tags.Count > 4)
+                                            {
+                                                <span class="small text-muted">+@(book.Tags.Count - 4)</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </a>
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<RecipeBookDto> books = new();
+    private List<(string Tag, int Count)> topTags = new();
+    private bool isLoading = true;
+    private string? loadError;
+    private string filterText = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            books = await bookService.GetAllAsync();
+
+            var recipes = await recipeService.GetAllAsync();
+            topTags = recipes
+                .SelectMany(r => r.Tags.Select(t => t.Tag.Trim().ToLowerInvariant()))
+                .GroupBy(t => t)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key)
+                .Take(8)
+                .Select(g => (g.Key, g.Count()))
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load recipe books: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private IEnumerable<RecipeBookDto> FilteredBooks()
+    {
+        if (string.IsNullOrWhiteSpace(filterText)) return books;
+        return books.Where(b =>
+            b.Name.Contains(filterText, StringComparison.OrdinalIgnoreCase) ||
+            b.Tags.Any(t => t.Contains(filterText, StringComparison.OrdinalIgnoreCase)));
+    }
+}

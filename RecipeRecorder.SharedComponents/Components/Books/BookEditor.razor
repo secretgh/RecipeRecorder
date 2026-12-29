@@ -1,0 +1,284 @@
+﻿@using RecipeRecorder.Shared.DTOs
+
+@* Shared form for creating and editing a recipe book. The parent owns saving. *@
+
+@{ tagMatches = AllRecipes.Where(r => BookCover.MatchesTags(r, Model.Tags, Model.RequireAllTags)).Select(r => r.Id).ToHashSet(); }
+<div class="book-editor">
+
+    @* -- Details -- *@
+    <div class="card shadow-sm mb-3">
+        <div class="card-header fw-semibold"><i class="bi bi-book me-2"></i>Details</div>
+        <div class="card-body">
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Name</label>
+                <input type="text" class="form-control" maxlength="100" placeholder="e.g. Weeknight dinners"
+                       @bind="Model.Name" @bind:event="oninput" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Description <span class="text-muted fw-normal">(optional)</span></label>
+                <textarea class="form-control" rows="2" maxlength="1000" @bind="Model.Description" @bind:event="oninput"></textarea>
+            </div>
+            <div>
+                <label class="form-label fw-semibold">Cover color</label>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @foreach (var color in BookCover.Presets)
+                    {
+                        <button type="button" title="@color"
+                                class="btn p-0 border @(IsSelectedColor(color) ? "border-3 border-primary" : "")"
+                                style="width:32px;height:32px;border-radius:50%;background:@color"
+                                @onclick="() => Model.CoverColor = color"></button>
+                    }
+                    <input type="color" class="form-control form-control-color" title="Custom color"
+                           value="@Model.CoverColor" @onchange="OnCustomColor" />
+                </div>
+                <div class="rounded mt-3 p-3" style="background:@Model.CoverColor;color:@BookCover.TextColor(Model.CoverColor)">
+                    <div class="fw-semibold">@(string.IsNullOrWhiteSpace(Model.Name) ? "Book name" : Model.Name)</div>
+                    <div class="small">@(string.IsNullOrWhiteSpace(Model.Description) ? "Cover preview" : Model.Description)</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* -- Tag rules -- *@
+    <div class="card shadow-sm mb-3">
+        <div class="card-header fw-semibold"><i class="bi bi-tags me-2"></i>Tag rules</div>
+        <div class="card-body">
+            <div class="mb-3">
+                <label class="form-label fw-semibold">Add recipes that carry these tags</label>
+                <div class="input-group">
+                    <input type="text" class="form-control" list="book-tag-options" placeholder="Type a tag and press Enter"
+                           @bind="newTag" @bind:event="oninput" @onkeydown="OnTagKeyDown" />
+                    <button type="button" class="btn btn-outline-primary" @onclick="AddTag">
+                        <i class="bi bi-plus-lg"></i> Add
+                    </button>
+                </div>
+                <datalist id="book-tag-options">
+                    @foreach (var t in knownTags)
+                    {
+                        <option value="@t"></option>
+                    }
+                </datalist>
+                @if (Model.Tags.Any())
+                {
+                    <div class="d-flex flex-wrap gap-1 mt-2">
+                        @foreach (var tag in Model.Tags)
+                        {
+                            <span class="badge rounded-pill bg-secondary d-inline-flex align-items-center">
+                                @tag
+                                <button type="button" class="btn-close btn-close-white ms-2" style="font-size:0.6em"
+                                        aria-label="Remove tag" @onclick="() => RemoveTag(tag)"></button>
+                            </span>
+                        }
+                    </div>
+                }
+            </div>
+
+            @if (Model.Tags.Count > 1)
+            {
+                <div class="mb-3">
+                    <label class="form-label fw-semibold d-block">A recipe must have</label>
+                    <div class="btn-group" role="group">
+                        <input type="radio" class="btn-check" name="matchmode" id="match-any" autocomplete="off"
+                               checked="@(!Model.RequireAllTags)" @onchange="() => Model.RequireAllTags = false" />
+                        <label class="btn btn-outline-primary" for="match-any">Any of the tags</label>
+                        <input type="radio" class="btn-check" name="matchmode" id="match-all" autocomplete="off"
+                               checked="@Model.RequireAllTags" @onchange="() => Model.RequireAllTags = true" />
+                        <label class="btn btn-outline-primary" for="match-all">All of the tags</label>
+                    </div>
+                </div>
+            }
+
+            <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" role="switch" id="live-rules" @bind="Model.UseLiveTagRules" />
+                <label class="form-check-label fw-semibold" for="live-rules">Keep tag rules live</label>
+            </div>
+            <div class="form-text mb-2">
+                @if (Model.UseLiveTagRules)
+                {
+                    <span>Recipes you create or tag later join this book automatically.</span>
+                }
+                else
+                {
+                    <span>When you save, the matching recipes are copied into the book once and the tags are not kept. Recipes tagged later do not join.</span>
+                }
+            </div>
+
+            @if (Model.Tags.Any())
+            {
+                <div class="alert alert-light border mb-0 py-2 small">
+                    <i class="bi bi-funnel me-1"></i>
+                    @tagMatches.Count recipe@(tagMatches.Count == 1 ? "" : "s") match these tags right now.
+                </div>
+            }
+        </div>
+    </div>
+
+    @* -- Recipes -- *@
+    <div class="card shadow-sm mb-3">
+        <div class="card-header fw-semibold"><i class="bi bi-journal-text me-2"></i>Recipes</div>
+        <div class="card-body">
+            <p class="text-muted small">
+                Add recipes by hand, or blacklist a recipe so it never appears in this book, even when its tags match.
+            </p>
+            <div class="input-group mb-3" style="max-width:360px;">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" placeholder="Filter recipes..."
+                       @bind="recipeFilter" @bind:event="oninput" />
+            </div>
+
+            @if (!AllRecipes.Any())
+            {
+                <div class="text-muted">There are no recipes yet.</div>
+            }
+            else
+            {
+                <ul class="list-group">
+                    @foreach (var recipe in FilteredRecipes())
+                    {
+                        var state = StateOf(recipe);
+                        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                            <div class="text-truncate">
+                                <span class="@(state == RecipeState.Blacklisted ? "text-decoration-line-through text-muted" : "")">@recipe.RecipeName</span>
+                                @switch (state)
+                                {
+                                    case RecipeState.Manual:
+                                        <span class="badge bg-primary ms-2">Added</span>
+                                        break;
+                                    case RecipeState.ByTag:
+                                        <span class="badge bg-info text-dark ms-2">@(Model.UseLiveTagRules ? "By tag" : "Added on save")</span>
+                                        break;
+                                    case RecipeState.Blacklisted:
+                                        <span class="badge bg-danger ms-2">Blacklisted</span>
+                                        break;
+                                }
+                            </div>
+                            @switch (state)
+                            {
+                                case RecipeState.None:
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-shrink-0" @onclick="() => AddRecipe(recipe.Id)">
+                                        <i class="bi bi-plus-lg me-1"></i>Add
+                                    </button>
+                                    break;
+                                case RecipeState.Manual:
+                                    <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0" @onclick="() => RemoveRecipe(recipe)">
+                                        <i class="bi bi-dash-lg me-1"></i>Remove
+                                    </button>
+                                    break;
+                                case RecipeState.ByTag:
+                                    <button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0" @onclick="() => Blacklist(recipe.Id)">
+                                        <i class="bi bi-slash-circle me-1"></i>Blacklist
+                                    </button>
+                                    break;
+                                case RecipeState.Blacklisted:
+                                    <button type="button" class="btn btn-outline-success btn-sm flex-shrink-0" @onclick="() => Restore(recipe.Id)">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+                                    </button>
+                                    break;
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="alert alert-danger"><i class="bi bi-exclamation-circle me-1"></i>@Error</div>
+    }
+
+    <div class="d-flex gap-2 mb-4">
+        <button type="button" class="btn btn-primary" disabled="@(IsSaving || string.IsNullOrWhiteSpace(Model.Name))" @onclick="OnSave">
+            @if (IsSaving)
+            {
+                <span class="spinner-border spinner-border-sm me-1"></span>
+            }
+            <i class="bi bi-check-lg me-1"></i>@SubmitLabel
+        </button>
+        <button type="button" class="btn btn-outline-secondary" disabled="@IsSaving" @onclick="OnCancel">Cancel</button>
+    </div>
+</div>
+
+@code {
+    private enum RecipeState { None, Manual, ByTag, Blacklisted }
+
+    [Parameter, EditorRequired] public RecipeBookDto Model { get; set; } = new();
+    [Parameter, EditorRequired] public List<RecipeDto> AllRecipes { get; set; } = new();
+    [Parameter] public string SubmitLabel { get; set; } = "Save";
+    [Parameter] public bool IsSaving { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string newTag = string.Empty;
+    private string recipeFilter = string.Empty;
+    private List<string> knownTags = new();
+    private HashSet<int> tagMatches = new();
+
+    protected override void OnParametersSet()
+    {
+        knownTags = AllRecipes
+            .SelectMany(r => r.Tags.Select(t => t.Tag))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private bool IsSelectedColor(string color) =>
+        string.Equals(Model.CoverColor, color, StringComparison.OrdinalIgnoreCase);
+
+    private void OnCustomColor(ChangeEventArgs e) => Model.CoverColor = e.Value?.ToString() ?? BookCover.DefaultColor;
+
+    private void OnTagKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") AddTag();
+    }
+
+    private void AddTag()
+    {
+        var tag = newTag.Trim();
+        newTag = string.Empty;
+        if (tag.Length == 0 || tag.Length > 100) return;
+        if (!Model.Tags.Any(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)))
+            Model.Tags.Add(tag);
+    }
+
+    private void RemoveTag(string tag) => Model.Tags.Remove(tag);
+
+    private RecipeState StateOf(RecipeDto recipe)
+    {
+        if (Model.ExcludedRecipeIds.Contains(recipe.Id)) return RecipeState.Blacklisted;
+        if (Model.IncludedRecipeIds.Contains(recipe.Id)) return RecipeState.Manual;
+        if (tagMatches.Contains(recipe.Id)) return RecipeState.ByTag;
+        return RecipeState.None;
+    }
+
+    private IEnumerable<RecipeDto> FilteredRecipes()
+    {
+        var q = AllRecipes.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(recipeFilter))
+            q = q.Where(r => r.RecipeName.Contains(recipeFilter, StringComparison.OrdinalIgnoreCase));
+        return q.OrderBy(r => r.RecipeName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void AddRecipe(int id)
+    {
+        Model.ExcludedRecipeIds.Remove(id);
+        if (!Model.IncludedRecipeIds.Contains(id)) Model.IncludedRecipeIds.Add(id);
+    }
+
+    private void RemoveRecipe(RecipeDto recipe)
+    {
+        Model.IncludedRecipeIds.Remove(recipe.Id);
+        // Still matched by the tags: blacklist so it does not come straight back.
+        if (tagMatches.Contains(recipe.Id)) Blacklist(recipe.Id);
+    }
+
+    private void Blacklist(int id)
+    {
+        Model.IncludedRecipeIds.Remove(id);
+        if (!Model.ExcludedRecipeIds.Contains(id)) Model.ExcludedRecipeIds.Add(id);
+    }
+
+    private void Restore(int id) => Model.ExcludedRecipeIds.Remove(id);
+}

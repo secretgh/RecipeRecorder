@@ -1,0 +1,199 @@
+@using RecipeRecorder.Application.Sync
+@using RecipeRecorder.Shared.DTOs
+
+@* Side-by-side comparison of a phone recipe and a server recipe, with a choice per section. *@
+
+<div class="card shadow-sm border-warning mb-3">
+    <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+        <span>
+            <i class="bi bi-exclamation-triangle me-2 text-warning"></i>
+            @(IsDuplicate ? "Same name on phone and server" : "Changed on both sides")
+        </span>
+        <button type="button" class="btn-close" aria-label="Close" @onclick="OnCancel"></button>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">
+            @if (IsDuplicate)
+            {
+                <span>These two recipes are not linked, but they share a name and differ. Decide whether they are the same recipe or two different ones.</span>
+            }
+            else
+            {
+                <span>Both copies changed since the last sync. Choose what to keep for each part.</span>
+            }
+            <br />
+            Phone ID @Conflict.LocalId | Server ID @Conflict.ServerId
+        </p>
+
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th style="width:90px"></th>
+                        <th>Phone</th>
+                        <th>Server</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var part in parts)
+                    {
+                        <tr class="@(part.Same ? "" : "table-warning")">
+                            <th class="small">@part.Label</th>
+                            <td>
+                                <div class="small" style="white-space:pre-line">@part.PhoneText</div>
+                                @if (!part.Same)
+                                {
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="radio" name="@part.Key" id="@(part.Key)-phone"
+                                               checked="@(part.Choice == Side.Phone)" @onchange="() => part.Choice = Side.Phone" />
+                                        <label class="form-check-label small" for="@(part.Key)-phone">Keep phone</label>
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                <div class="small" style="white-space:pre-line">@part.ServerText</div>
+                                @if (!part.Same)
+                                {
+                                    <div class="form-check mt-1">
+                                        <input class="form-check-input" type="radio" name="@part.Key" id="@(part.Key)-server"
+                                               checked="@(part.Choice == Side.Server)" @onchange="() => part.Choice = Side.Server" />
+                                        <label class="form-check-label small" for="@(part.Key)-server">Keep server</label>
+                                    </div>
+                                    @if (part.Key == "tags")
+                                    {
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="@part.Key" id="tags-both"
+                                                   checked="@(part.Choice == Side.Both)" @onchange="() => part.Choice = Side.Both" />
+                                            <label class="form-check-label small" for="tags-both">Keep both (combine)</label>
+                                        </div>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-primary btn-sm" disabled="@IsBusy" @onclick="SaveCombined">
+                <i class="bi bi-check2-square me-1"></i>Save my choices on both
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="() => Resolve(ConflictAction.UseLocal)">
+                <i class="bi bi-phone me-1"></i>Keep phone version
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="() => Resolve(ConflictAction.UseServer)">
+                <i class="bi bi-cloud me-1"></i>Keep server version
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="OnCancel">Decide later</button>
+        </div>
+
+        @if (IsDuplicate)
+        {
+            <hr />
+            <div class="fw-semibold small mb-1">Or keep them as two different recipes</div>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control" placeholder="New name" @bind="newName" @bind:event="oninput" />
+                <button class="btn btn-outline-primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(newName))"
+                        @onclick="() => Rename(ConflictAction.RenameLocal)">Rename phone copy</button>
+                <button class="btn btn-outline-primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(newName))"
+                        @onclick="() => Rename(ConflictAction.RenameServer)">Rename server copy</button>
+            </div>
+            <div class="form-text">
+                The renamed recipe is then @(Conflict.Direction == SyncDirection.Upload ? "uploaded" : "downloaded") as its own recipe.
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private enum Side { Phone, Server, Both }
+
+    private sealed class Part
+    {
+        public string Key = "";
+        public string Label = "";
+        public string PhoneText = "";
+        public string ServerText = "";
+        public bool Same;
+        public Side Choice = Side.Phone;
+    }
+
+    [Parameter, EditorRequired] public RecipeConflict Conflict { get; set; } = null!;
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback<ConflictResolution> OnResolve { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private List<Part> parts = new();
+    private string newName = string.Empty;
+    private RecipeConflict? built;
+
+    private bool IsDuplicate => Conflict.Kind == ConflictKind.PossibleDuplicate;
+
+    protected override void OnParametersSet()
+    {
+        // Rebuild only for a new conflict, so radio choices survive re-renders.
+        if (ReferenceEquals(built, Conflict)) return;
+        built = Conflict;
+        newName = string.Empty;
+
+        var l = Conflict.Local;
+        var s = Conflict.Server;
+        parts = new List<Part>
+        {
+            Make("name", "Name", l.RecipeName, s.RecipeName),
+            Make("desc", "Description", l.RecipeDesc ?? "", s.RecipeDesc ?? ""),
+            Make("tags", "Tags", string.Join(", ", l.Tags.Select(t => t.Tag).OrderBy(t => t)), string.Join(", ", s.Tags.Select(t => t.Tag).OrderBy(t => t))),
+            Make("ing", "Ingredients", IngredientText(l), IngredientText(s)),
+            Make("steps", "Steps", StepText(l), StepText(s))
+        };
+    }
+
+    private static Part Make(string key, string label, string phone, string server) => new()
+    {
+        Key = key, Label = label, PhoneText = string.IsNullOrWhiteSpace(phone) ? "(empty)" : phone,
+        ServerText = string.IsNullOrWhiteSpace(server) ? "(empty)" : server,
+        Same = string.Equals(phone.Trim(), server.Trim(), StringComparison.OrdinalIgnoreCase)
+    };
+
+    private static string IngredientText(RecipeDto r) => string.Join("\n", r.Ingredients.Select(i =>
+        $"{i.Quantity:0.##} {i.QuantityDesc} {i.Ingredient?.IngredientName}{(string.IsNullOrWhiteSpace(i.IngredientNameModifier) ? "" : ", " + i.IngredientNameModifier)}".Replace("  ", " ").Trim()));
+
+    private static string StepText(RecipeDto r) => string.Join("\n", r.Steps.Select((st, i) => $"{i + 1}. {st.Instruction}"));
+
+    private Side ChoiceOf(string key) => parts.First(p => p.Key == key).Choice;
+
+    /// <summary>Builds the recipe from the per-part choices. Equal parts come from the phone copy.</summary>
+    private RecipeDto BuildCombined()
+    {
+        var l = Conflict.Local;
+        var s = Conflict.Server;
+        T Pick<T>(string key, T phone, T server) => ChoiceOf(key) == Side.Server ? server : phone;
+
+        var tags = ChoiceOf("tags") switch
+        {
+            Side.Server => s.Tags,
+            Side.Both => l.Tags.Concat(s.Tags).GroupBy(t => t.Tag, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList(),
+            _ => l.Tags
+        };
+
+        return new RecipeDto
+        {
+            Id = l.Id,
+            RecipeName = Pick("name", l.RecipeName, s.RecipeName),
+            RecipeDesc = Pick("desc", l.RecipeDesc, s.RecipeDesc),
+            Tags = tags,
+            Ingredients = Pick("ing", l.Ingredients, s.Ingredients),
+            Steps = Pick("steps", l.Steps, s.Steps)
+        };
+    }
+
+    private Task SaveCombined() =>
+        OnResolve.InvokeAsync(new ConflictResolution { Action = ConflictAction.Merge, Merged = BuildCombined() });
+
+    private Task Resolve(ConflictAction action) =>
+        OnResolve.InvokeAsync(new ConflictResolution { Action = action });
+
+    private Task Rename(ConflictAction action) =>
+        OnResolve.InvokeAsync(new ConflictResolution { Action = action, NewName = newName.Trim() });
+}

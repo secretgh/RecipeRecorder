@@ -153,6 +153,28 @@ Request body DTO for the ingredient consolidation endpoint.
 
 ---
 
+### RecipeBookDto
+**File:** `Shared/DTOs/RecipeBookDto.cs`
+
+The DTO for a recipe book, used for all `api/recipebooks` request and response bodies. See [recipe-books.md](./recipe-books.md).
+
+| Member | Type | Description |
+|---|---|---|
+| `Id` | `int` | Book id (0 on create) |
+| `Name` | `string` | Required, max 100 |
+| `Description` | `string?` | Optional, max 1000 |
+| `CoverColor` | `string` | `#RRGGBB`, default `#6c757d` |
+| `UseLiveTagRules` | `bool` | `true`: tags stay active. `false`: on save the matching recipes are copied into `IncludedRecipeIds` and `Tags` is not stored |
+| `RequireAllTags` | `bool` | `true`: recipe needs all tags. `false`: any tag |
+| `Tags` | `List<string>` | Tag rules |
+| `IncludedRecipeIds` | `List<int>` | Recipes added by hand |
+| `ExcludedRecipeIds` | `List<int>` | Blacklisted recipes. They never appear in the book |
+| `RecipeIds` | `List<int>` | Server-resolved members (manual picks plus live tag matches, minus the blacklist). Ignored on create and update |
+
+**Used by:** `RecipeBooksController`, `RecipeBookAPIService` (`MapToDto`), `RecipeBookAppService`, `BookEditor.razor`, and the `Book*` pages.
+
+---
+
 ## Wizard Classes
 
 ### RecipeWizardData
@@ -232,3 +254,11 @@ Represents a parsed ingredient entry with quantity and modifier details, before 
 Converts this parsed entry into a `RecipeIngredientDto`, combining the parsed fields with the resolved `IngredientDto`.  
 `Quantity` defaults to `0` if null.  
 **Used by:** Wizard ingredient assembly step — after an `IngredientDto` has been resolved via the search API.
+
+
+---
+
+## StepMarkup and StepWizardData.RefreshParsed
+**File:** `Shared/Classes/StepMarkup.cs`
+
+`StepMarkup` reads the markers in step text: `#flour` marks an ingredient word and `@15 min` marks a time. `StepMarkup.Ingredients(text)`, `Times(text)` and `Parse(stepNumber, text)` (returns a `ParsedStepData`) are the only place these patterns are defined. `StepWizardData.RefreshParsed()` sets `ParsedData` from the step's text. Used by the steps editor, the import page and the importers.

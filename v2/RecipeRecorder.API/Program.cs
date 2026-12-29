@@ -15,6 +15,8 @@ builder.Services.AddDbContext<RecipeDbContext>(options =>
 builder.Services.AddScoped<IRecipeRepo, RecipeRepo>();
 builder.Services.AddScoped<IIngredientRepo, IngredientRepo>();
 builder.Services.AddScoped<IRecipeService, RecipeAPIService>();
+builder.Services.AddScoped<IRecipeBookRepo, RecipeBookRepo>();
+builder.Services.AddScoped<IRecipeBookService, RecipeBookAPIService>();
 
 // Recipe import — uses a named HttpClient with a browser-like User-Agent
 // so recipe sites don't reject the server-side fetch.

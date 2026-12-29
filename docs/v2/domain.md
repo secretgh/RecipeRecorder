@@ -160,6 +160,60 @@ Updates the tag value. Throws if blank.
 
 ---
 
+### RecipeBook
+**File:** `Domain/Entities/RecipeBook.cs`  
+**Namespace:** `RecipeRecorder.Domain`
+
+A user-created group of recipes. Membership is: manual picks plus (when live tag rules are on) recipes matching the book's tags, minus the blacklist. Full behavior is in [recipe-books.md](./recipe-books.md).
+
+| Property | Type | Description |
+|---|---|---|
+| `Id` | `int` | DB id (private setter) |
+| `Name` | `string` | Required, max 100 |
+| `Description` | `string?` | Optional, max 1000 |
+| `CoverColor` | `string` | `#RRGGBB`, stored lower-case, default `#6c757d` |
+| `UseLiveTagRules` | `bool` | Tag rules stay active (true) or are applied once at save (false) |
+| `RequireAllTags` | `bool` | Recipe needs all tags (true) or any tag (false) |
+| `Tags` | `List<RecipeBookTag>` | Tag rules |
+| `Recipes` | `List<RecipeBookRecipe>` | Manual picks and blacklist entries |
+
+| Method | Description |
+|---|---|
+| `RecipeBook(name, description?, coverColor?)` | Validates and sets details. Throws `ArgumentException` for a blank or too-long name, a too-long description, or a color that is not `#RRGGBB` |
+| `UpdateDetails(name, description, coverColor)` | Same validation on an existing book |
+| `SetTagRules(useLiveTagRules, requireAllTags)` | Sets the two tag flags |
+| `SetTags(IEnumerable<string>)` | Replaces tags. Drops blanks and case-insensitive duplicates. Keeps unchanged rows so EF writes only the difference |
+| `MatchesTags(IEnumerable<string>)` | True if a recipe's tags satisfy the rule (any or all, case-insensitive). False when the book has no tags |
+| `IncludeRecipe(id)` / `ExcludeRecipe(id)` | Manual pick / blacklist. One entry per recipe, so each overwrites the other |
+| `RemoveRecipe(id, matchedByLiveTagRule)` | Blacklists when a live rule matches the recipe, otherwise deletes the entry |
+| `ClearRecipeEntry(id)` | Deletes any entry for the recipe |
+| `SetRecipeEntries(included, excluded)` | Replaces all entries in place. An id in both lists is blacklisted |
+| `FreezeTagRules(recipeTags)` | Copies current tag matches into manual picks (skipping recipes that already have an entry), clears the tags, sets `UseLiveTagRules = false` |
+| `ResolveRecipeIds(recipeTags)` | Returns the member recipe ids |
+
+**Used by:** `RecipeBookAPIService`, `RecipeBookRepo`.
+
+### RecipeBookTag
+**File:** `Domain/Entities/RecipeBookTag.cs`
+
+| Property | Type | Description |
+|---|---|---|
+| `Id` | `int` | DB id |
+| `RecipeBookId` | `int` | FK to `RecipeBook.Id` |
+| `Tag` | `string` | Trimmed, required, max 100 |
+
+### RecipeBookRecipe
+**File:** `Domain/Entities/RecipeBookRecipe.cs`
+
+| Property | Type | Description |
+|---|---|---|
+| `Id` | `int` | DB id |
+| `RecipeBookId` | `int` | FK to `RecipeBook.Id` |
+| `RecipeId` | `int` | FK to `Recipe.Id` (cascade delete) |
+| `IsExcluded` | `bool` | `false` = manual pick, `true` = blacklisted |
+
+---
+
 ## Interfaces
 
 ### IRecipeRepo
@@ -175,6 +229,7 @@ Defines the persistence contract for `Recipe`. Implemented by `RecipeRepo` in th
 | `AddAsync(Recipe recipe)` | `Task<Recipe>` | Persist a new recipe, return it with assigned Id |
 | `UpdateAsync(Recipe recipe)` | `Task` | Persist changes to an existing recipe |
 | `DeleteAsync(int id)` | `Task` | Remove a recipe by id |
+| `GetTagsByRecipeAsync()` | `Task<Dictionary<int, IReadOnlyCollection<string>>>` | Recipe id to tag names for every recipe, without loading ingredients or steps. Used to work out recipe book membership |
 
 **Implemented by:** `RecipeRepo` (Infrastructure)  
 **Used by:** `RecipeAPIService` (Application)
@@ -201,3 +256,20 @@ Defines the persistence contract for `Ingredient`, including upsert and search c
 
 **Implemented by:** `IngredientRepo` (Infrastructure)  
 **Used by:** `RecipeAPIService` (Application)
+
+---
+
+### IRecipeBookRepo
+**File:** `Domain/Interfaces/IRecipeBookRepo.cs`  
+**Namespace:** `RecipeRecorder.Domain.Interfaces`
+
+| Method | Returns | Description |
+|---|---|---|
+| `GetAllAsync()` | `Task<List<RecipeBook>>` | All books with tags and recipe entries, ordered by name |
+| `GetByIdAsync(int id)` | `Task<RecipeBook?>` | One book with tags and entries (tracked by EF), or null |
+| `AddAsync(RecipeBook book)` | `Task<RecipeBook>` | Persist a new book, return it with its id |
+| `UpdateAsync(RecipeBook book)` | `Task` | Save changes made to a book returned by `GetByIdAsync` in the same scope |
+| `DeleteAsync(int id)` | `Task` | Delete a book (tags and entries cascade; recipes are untouched) |
+
+**Implemented by:** `RecipeBookRepo` (Infrastructure)  
+**Used by:** `RecipeBookAPIService` (Application)

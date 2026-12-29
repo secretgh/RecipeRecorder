@@ -1,4 +1,4 @@
-﻿using Moq;
+using Moq;
 using Xunit;
 using RecipeRecorder.Application.Services;
 using RecipeRecorder.Domain;
@@ -15,7 +15,10 @@ namespace RecipeRecorder.Application.Tests
         public RecipeServiceTests()
         {
             _mockRepo = new Mock<IRecipeRepo>();
-            _service = new RecipeAPIService(_mockRepo.Object);
+            var ingredientRepo = new Mock<IIngredientRepo>();
+            ingredientRepo.Setup(r => r.GetOrCreateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                          .ReturnsAsync((string name, CancellationToken _) => new Ingredient(name));
+            _service = new RecipeAPIService(_mockRepo.Object, ingredientRepo.Object);
         }
 
         [Fact]

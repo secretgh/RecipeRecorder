@@ -1,44 +1,70 @@
-﻿@using RecipeRecorder.Shared.Classes
+@using RecipeRecorder.Application.Services
+@using RecipeRecorder.Shared.Classes
 @* StepsStructuredEditor.razor *@
 <div class="steps-structured-editor">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h4><i class="bi bi-list-ol me-2"></i>Recipe Steps</h4>
-        <small class="text-muted">@WizardSteps.Count steps</small>
+        <small class="text-muted">@WizardSteps.Count step@(WizardSteps.Count == 1 ? "" : "s")</small>
     </div>
 
     <div class="alert alert-info mb-3">
         <i class="bi bi-info-circle me-2"></i>
-        Your steps have been parsed for ingredients and timing. You can refine the instructions here.
+        Ingredients are marked with <code>#</code> (for example <code>#flour</code>) and times with <code>@@</code>
+        (for example <code>@@15 min</code>). Edit the text, or press <strong>Mark ingredients</strong> to find them again.
     </div>
 
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <button type="button" class="btn btn-outline-success btn-sm" disabled="@(!KnownIngredients.Any() || !WizardSteps.Any())"
+                @onclick="MarkAllIngredients">
+            <i class="bi bi-hash me-1"></i>Mark ingredients
+        </button>
+        @if (!string.IsNullOrEmpty(markMessage))
+        {
+            <span class="small text-muted align-self-center">@markMessage</span>
+        }
+    </div>
 
-    @foreach (var step in WizardSteps)
+    @if (!WizardSteps.Any())
+    {
+        <div class="text-muted">There are no steps. Go back to the first step of the wizard to add some.</div>
+    }
+
+    @foreach (var step in WizardSteps.ToList())
     {
         <div class="step-structured-item mb-4 p-3 border rounded">
-            <div class="d-flex justify-content-between align-items-start mb-2">
-                <h6>Step @step.StepNumber</h6>
-                @if (step.ParsedData != null && (step.ParsedData.Ingredients.Any() || step.ParsedData.Times.Any()))
-                {
-                    <div class="parsed-elements-mini">
-                        @if (step.ParsedData.Ingredients.Any())
-                        {
+            <div class="d-flex justify-content-between align-items-start mb-2 gap-2">
+                <h6 class="mb-0">Step @step.StepNumber</h6>
+                <div class="d-flex flex-wrap justify-content-end align-items-center gap-1">
+                    @if (step.ParsedData != null && (step.ParsedData.Ingredients.Any() || step.ParsedData.Times.Any()))
+                    {
+                        <div class="parsed-elements-mini">
                             @foreach (var ingredient in step.ParsedData.Ingredients)
                             {
                                 <span class="badge bg-success me-1">@ingredient.Replace("#", "")</span>
                             }
-                        }
-                        @if (step.ParsedData.Times.Any())
-                        {
                             @foreach (var time in step.ParsedData.Times)
                             {
                                 <span class="badge bg-info me-1">@time.Replace("@", "")</span>
                             }
-                        }
-                    </div>
-                }
+                        </div>
+                    }
+
+                    @if (confirmDelete == step)
+                    {
+                        <span class="small text-danger ms-1">Delete this step?</span>
+                        <button type="button" class="btn btn-danger btn-sm" @onclick="() => DeleteStep(step)">Yes</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => confirmDelete = null">No</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-outline-danger btn-sm" title="Delete step" @onclick="() => AskDelete(step)">
+                            <i class="bi bi-trash me-1"></i>Delete
+                        </button>
+                    }
+                </div>
             </div>
-            <textarea class="form-control" rows="3" @bind="step.Text" @onblur="() => OnStepTextChanged()"
-                placeholder="Step @step.StepNumber instructions...">
+            <textarea class="form-control" rows="3" @bind="step.Text" @onblur="() => OnStepTextChanged(step)"
+                      placeholder="Step @step.StepNumber instructions...">
             </textarea>
         </div>
     }
@@ -47,8 +73,61 @@
 {
     [Parameter] public List<StepWizardData> WizardSteps { get; set; } = new();
     [Parameter] public EventCallback<List<StepWizardData>> WizardStepsChanged { get; set; }
-    private async Task OnStepTextChanged()
+
+    /// <summary>Names of the recipe's ingredients. Used by "Mark ingredients".</summary>
+    [Parameter] public List<string> KnownIngredients { get; set; } = new();
+
+    private StepWizardData? confirmDelete;
+    private string? markMessage;
+
+    private async Task OnStepTextChanged(StepWizardData step)
     {
+        // Keep the ingredient and time badges in step with what was typed.
+        step.RefreshParsed();
+        await WizardStepsChanged.InvokeAsync(WizardSteps);
+    }
+
+    private void AskDelete(StepWizardData step)
+    {
+        // An empty step goes without asking.
+        if (string.IsNullOrWhiteSpace(step.Text))
+        {
+            _ = DeleteStep(step);
+            return;
+        }
+        confirmDelete = step;
+    }
+
+    private async Task DeleteStep(StepWizardData step)
+    {
+        WizardSteps.Remove(step);
+        confirmDelete = null;
+        markMessage = null;
+
+        for (var i = 0; i < WizardSteps.Count; i++)
+        {
+            WizardSteps[i].StepNumber = i + 1;
+            WizardSteps[i].RefreshParsed();
+        }
+
+        await WizardStepsChanged.InvokeAsync(WizardSteps);
+    }
+
+    private async Task MarkAllIngredients()
+    {
+        var before = WizardSteps.Sum(s => s.ParsedData?.Ingredients.Count ?? 0);
+
+        foreach (var step in WizardSteps)
+        {
+            step.Text = StepIngredientMarker.Mark(step.Text, KnownIngredients).Text;
+            step.RefreshParsed();
+        }
+
+        var after = WizardSteps.Sum(s => s.ParsedData?.Ingredients.Count ?? 0);
+        markMessage = after > before
+            ? $"Marked {after - before} more ingredient mention{(after - before == 1 ? "" : "s")}."
+            : "No new ingredients were found in the steps.";
+
         await WizardStepsChanged.InvokeAsync(WizardSteps);
     }
 }

@@ -1,4 +1,4 @@
-﻿using RecipeRecorder.Application.Interfaces;
+using RecipeRecorder.Application.Interfaces;
 using RecipeRecorder.Domain;
 using RecipeRecorder.Domain.Interfaces;
 using RecipeRecorder.Shared.DTOs;
@@ -70,7 +70,7 @@ namespace RecipeRecorder.Application.Services
             existingRecipe.ClearIngredients();
             foreach (var ri in dto.Ingredients)
             {
-                var ingredient = new Ingredient(ri.Ingredient.IngredientName);
+                var ingredient = await _ingredientRepository.GetOrCreateAsync(ri.Ingredient.IngredientName);
                 existingRecipe.AddIngredient(new RecipeIngredient(ingredient, ri.Quantity, ri.QuantityDesc, ri.IngredientNameModifier));
             }
 

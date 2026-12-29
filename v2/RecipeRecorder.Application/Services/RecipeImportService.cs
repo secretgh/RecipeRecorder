@@ -282,19 +282,22 @@ public class RecipeImportService : IRecipeImportService
         "pinch", "pinches", "dash", "dashes",
         "cloves", "clove", "slices", "slice",
         "cans", "can", "stalks", "stalk", "sprigs", "sprig",
+        "handful", "handfuls", "knob", "splash", "bunch", "bunches", "stick", "sticks",
+        "packet", "packets", "package", "packages", "jar", "jars", "bottle", "bottles", "drop", "drops",
         "large", "medium", "small", "whole"
     };
 
-    private static RecipeIngredientDto? ParseIngredientLine(string raw)
+    /// <summary>Parses a line such as "2 cups flour" into quantity, unit and name. Null when it has no leading quantity.</summary>
+    public static RecipeIngredientDto? ParseIngredientLine(string raw)
     {
         // Normalise fractions like ½ ⅓ ¾ → decimal equivalents
         var text = NormaliseFractions(raw.Trim());
 
         // Pattern: optional number (int or decimal or fraction like 1/2), optional unit, rest is name+modifier
         var m = Regex.Match(text,
-            @"^(?<qty>\d+(?:[./]\d+)?(?:\s+\d+/\d+)?)\s*(?<unit>" +
+            @"^(?<qty>\d+(?:[./]\d+)?(?:\s+\d+/\d+)?)\s*(?:(?<unit>" +
             string.Join("|", KnownUnits.Select(Regex.Escape)) +
-            @")?\s*(?<name>.+)$",
+            @")\b\.?)?\s*(?<name>.+)$",
             RegexOptions.IgnoreCase);
 
         if (!m.Success) return null;

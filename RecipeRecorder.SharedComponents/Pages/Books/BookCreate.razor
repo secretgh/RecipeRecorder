@@ -1,0 +1,92 @@
+@page "/books/create"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.Books
+@inject IRecipeBookService bookService
+@inject IRecipeService recipeService
+@inject NavigationManager nav
+
+<PageTitle>New Recipe Book</PageTitle>
+
+<div class="container mt-4" style="max-width:800px;">
+    <a href="/books" class="text-muted small text-decoration-none">
+        <i class="bi bi-arrow-left me-1"></i>Recipe Books
+    </a>
+    <h2 class="mb-3 mt-1"><i class="bi bi-book me-2"></i>New Recipe Book</h2>
+
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status"></div>
+        </div>
+    }
+    else if (loadError != null)
+    {
+        <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>@loadError</div>
+    }
+    else
+    {
+        <BookEditor Model="model" AllRecipes="recipes" SubmitLabel="Create Book"
+                    IsSaving="isSaving" Error="saveError"
+                    OnSave="Save" OnCancel="Cancel" />
+    }
+</div>
+
+@code {
+    /// <summary>Optional. Pre-fills the book name and tag rule, e.g. /books/create?tag=dessert.</summary>
+    [SupplyParameterFromQuery(Name = "tag")] public string? Tag { get; set; }
+
+    private RecipeBookDto model = new();
+    private List<RecipeDto> recipes = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? saveError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            recipes = await recipeService.GetAllAsync();
+
+            if (!string.IsNullOrWhiteSpace(Tag))
+            {
+                var tag = Tag.Trim();
+                // Use the spelling already on the recipes so the preview matches.
+                tag = recipes.SelectMany(r => r.Tags).Select(t => t.Tag)
+                             .FirstOrDefault(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)) ?? tag;
+                model.Tags.Add(tag);
+                model.Name = char.ToUpperInvariant(tag[0]) + tag[1..];
+            }
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load recipes: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        isSaving = true;
+        saveError = null;
+        try
+        {
+            var created = await bookService.CreateAsync(model);
+            nav.NavigateTo($"/books/{created.Id}");
+        }
+        catch (Exception ex)
+        {
+            saveError = $"The book could not be saved: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Cancel() => nav.NavigateTo("/books");
+}

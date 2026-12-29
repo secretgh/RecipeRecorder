@@ -1,0 +1,90 @@
+@page "/books/{Id:int}/edit"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.Books
+@inject IRecipeBookService bookService
+@inject IRecipeService recipeService
+@inject NavigationManager nav
+
+<PageTitle>Edit Recipe Book</PageTitle>
+
+<div class="container mt-4" style="max-width:800px;">
+    <a href="/books/@Id" class="text-muted small text-decoration-none">
+        <i class="bi bi-arrow-left me-1"></i>Back to book
+    </a>
+    <h2 class="mb-3 mt-1"><i class="bi bi-pencil me-2"></i>Edit Recipe Book</h2>
+
+    @if (isLoading)
+    {
+        <div class="d-flex justify-content-center my-5">
+            <div class="spinner-border text-primary" role="status"></div>
+        </div>
+    }
+    else if (loadError != null)
+    {
+        <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>@loadError</div>
+    }
+    else if (model == null)
+    {
+        <div class="alert alert-warning">Book not found.</div>
+        <a href="/books" class="btn btn-outline-secondary">Back to Recipe Books</a>
+    }
+    else
+    {
+        <BookEditor Model="model" AllRecipes="recipes" SubmitLabel="Save Changes"
+                    IsSaving="isSaving" Error="saveError"
+                    OnSave="Save" OnCancel="Cancel" />
+    }
+</div>
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private RecipeBookDto? model;
+    private List<RecipeDto> recipes = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? saveError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            model = await bookService.GetByIdAsync(Id);
+            recipes = await recipeService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load the book: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (model == null) return;
+        isSaving = true;
+        saveError = null;
+        try
+        {
+            if (await bookService.UpdateAsync(Id, model))
+                nav.NavigateTo($"/books/{Id}");
+            else
+                saveError = "The book could not be saved. It may have been deleted.";
+        }
+        catch (Exception ex)
+        {
+            saveError = $"The book could not be saved: {ex.Message}";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private void Cancel() => nav.NavigateTo($"/books/{Id}");
+}

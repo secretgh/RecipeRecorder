@@ -16,7 +16,7 @@ namespace RecipeRecorder.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.8")
+                .HasAnnotation("ProductVersion", "9.0.18")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -63,6 +63,90 @@ namespace RecipeRecorder.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Recipes");
+                });
+
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBook", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CoverColor")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("RequireAllTags")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("UseLiveTagRules")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RecipeBooks");
+                });
+
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBookRecipe", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("IsExcluded")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("RecipeBookId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipeId");
+
+                    b.HasIndex("RecipeBookId", "RecipeId")
+                        .IsUnique();
+
+                    b.ToTable("RecipeBookRecipes");
+                });
+
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBookTag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("RecipeBookId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Tag")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipeBookId", "Tag")
+                        .IsUnique();
+
+                    b.ToTable("RecipeBookTags");
                 });
 
             modelBuilder.Entity("RecipeRecorder.Domain.RecipeIngredient", b =>
@@ -141,6 +225,30 @@ namespace RecipeRecorder.Infrastructure.Migrations
                     b.ToTable("RecipeTags");
                 });
 
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBookRecipe", b =>
+                {
+                    b.HasOne("RecipeRecorder.Domain.RecipeBook", null)
+                        .WithMany("Recipes")
+                        .HasForeignKey("RecipeBookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("RecipeRecorder.Domain.Recipe", null)
+                        .WithMany()
+                        .HasForeignKey("RecipeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBookTag", b =>
+                {
+                    b.HasOne("RecipeRecorder.Domain.RecipeBook", null)
+                        .WithMany("Tags")
+                        .HasForeignKey("RecipeBookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("RecipeRecorder.Domain.RecipeIngredient", b =>
                 {
                     b.HasOne("RecipeRecorder.Domain.Ingredient", "Ingredient")
@@ -183,6 +291,13 @@ namespace RecipeRecorder.Infrastructure.Migrations
                     b.Navigation("RecipeSteps");
 
                     b.Navigation("RecipeTags");
+                });
+
+            modelBuilder.Entity("RecipeRecorder.Domain.RecipeBook", b =>
+                {
+                    b.Navigation("Recipes");
+
+                    b.Navigation("Tags");
                 });
 #pragma warning restore 612, 618
         }

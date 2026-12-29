@@ -1,0 +1,88 @@
+@using RecipeRecorder.Application.Sync
+@using RecipeRecorder.Shared.DTOs
+
+@* Phone book and server book side by side. Books are resolved as a whole (no per-part merge). *@
+
+<div class="card shadow-sm border-warning mb-3">
+    <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+        <span>
+            <i class="bi bi-exclamation-triangle me-2 text-warning"></i>
+            Book: @(IsDuplicate ? "same name on phone and server" : "changed on both sides")
+        </span>
+        <button type="button" class="btn-close" aria-label="Close" @onclick="OnCancel"></button>
+    </div>
+    <div class="card-body">
+        <p class="small text-muted">Phone ID @Conflict.LocalId | Server ID @Conflict.ServerId</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th style="width:90px"></th><th>Phone</th><th>Server</th></tr></thead>
+                <tbody>
+                    @foreach (var (label, phone, server) in Rows())
+                    {
+                        <tr class="@(phone == server ? "" : "table-warning")">
+                            <th class="small">@label</th>
+                            <td class="small">@phone</td>
+                            <td class="small">@server</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="() => Resolve(ConflictAction.UseLocal)">
+                <i class="bi bi-phone me-1"></i>Keep phone version
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="() => Resolve(ConflictAction.UseServer)">
+                <i class="bi bi-cloud me-1"></i>Keep server version
+            </button>
+            <button class="btn btn-outline-secondary btn-sm" disabled="@IsBusy" @onclick="OnCancel">Decide later</button>
+        </div>
+
+        @if (IsDuplicate)
+        {
+            <hr />
+            <div class="fw-semibold small mb-1">Or keep them as two different books</div>
+            <div class="input-group input-group-sm">
+                <input type="text" class="form-control" placeholder="New name" @bind="newName" @bind:event="oninput" />
+                <button class="btn btn-outline-primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(newName))"
+                        @onclick="() => Rename(ConflictAction.RenameLocal)">Rename phone copy</button>
+                <button class="btn btn-outline-primary" disabled="@(IsBusy || string.IsNullOrWhiteSpace(newName))"
+                        @onclick="() => Rename(ConflictAction.RenameServer)">Rename server copy</button>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BookConflict Conflict { get; set; } = null!;
+    [Parameter] public bool IsBusy { get; set; }
+    [Parameter] public EventCallback<ConflictResolution> OnResolve { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string newName = string.Empty;
+
+    private bool IsDuplicate => Conflict.Kind == ConflictKind.PossibleDuplicate;
+
+    private IEnumerable<(string, string, string)> Rows()
+    {
+        var l = Conflict.Local;
+        var s = Conflict.Server;
+        yield return ("Name", l.Name, s.Name);
+        yield return ("Description", l.Description ?? "", s.Description ?? "");
+        yield return ("Cover", l.CoverColor, s.CoverColor);
+        yield return ("Tag rule", Rule(l), Rule(s));
+        yield return ("Recipes", $"{l.RecipeIds.Count} recipe(s)", $"{s.RecipeIds.Count} recipe(s)");
+    }
+
+    private static string Rule(RecipeBookDto b) =>
+        b.Tags.Count == 0
+            ? "none"
+            : $"{(b.UseLiveTagRules ? "live" : "one-time")}, {(b.RequireAllTags ? "all" : "any")} of: {string.Join(", ", b.Tags.OrderBy(t => t))}";
+
+    private Task Resolve(ConflictAction action) =>
+        OnResolve.InvokeAsync(new ConflictResolution { Action = action });
+
+    private Task Rename(ConflictAction action) =>
+        OnResolve.InvokeAsync(new ConflictResolution { Action = action, NewName = newName.Trim() });
+}

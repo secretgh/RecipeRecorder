@@ -1,0 +1,349 @@
+@page "/sync"
+@using RecipeRecorder.Application.Sync
+@using RecipeRecorder.SharedComponents.Components.Sync
+@inject IServiceProvider services
+
+<PageTitle>Sync</PageTitle>
+
+<div class="container mt-4 sync-page">
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h2 class="mb-0"><i class="bi bi-arrow-left-right me-2"></i>Sync</h2>
+            <p class="text-muted small mb-0">
+                This app works from the database on this phone. Use this page to copy recipes and books to and from the server.
+            </p>
+        </div>
+        @if (sync != null)
+        {
+            <button class="btn btn-outline-secondary btn-sm" disabled="@isBusy" @onclick="Refresh">
+                <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+        }
+    </div>
+
+    @if (sync == null)
+    {
+        <div class="alert alert-info">Sync is only available in the mobile app. This app talks to the server directly.</div>
+    }
+    else
+    {
+        @if (overview?.ServerError != null)
+        {
+            <div class="alert alert-warning">
+                <i class="bi bi-wifi-off me-2"></i>The server could not be reached: @overview.ServerError
+                <div class="small mt-1">Everything on the phone still works. Check the server URL on the Config page and that the Dev Tunnel is running, then press Refresh.</div>
+            </div>
+        }
+
+        <ul class="nav nav-pills mb-3">
+            <li class="nav-item"><button class="nav-link @(showBooks ? "" : "active")" @onclick="() => SetTab(false)">Recipes</button></li>
+            <li class="nav-item"><button class="nav-link @(showBooks ? "active" : "")" @onclick="() => SetTab(true)">Books</button></li>
+        </ul>
+
+        @if (resultText != null)
+        {
+            <div class="alert @(errors.Any() ? "alert-danger" : "alert-success") alert-dismissible">
+                <div>@resultText</div>
+                @foreach (var m in messages) { <div class="small">@m</div> }
+                @foreach (var e in errors) { <div class="small"><i class="bi bi-x-circle me-1"></i>@e</div> }
+                <button type="button" class="btn-close" @onclick="ClearResult"></button>
+            </div>
+        }
+
+        @* -- Conflicts -- *@
+        @foreach (var c in recipeConflicts.ToList())
+        {
+            <RecipeConflictResolver Conflict="c" IsBusy="isBusy"
+                                    OnResolve="r => ResolveRecipe(c, r)" OnCancel="() => recipeConflicts.Remove(c)" />
+        }
+        @foreach (var c in bookConflicts.ToList())
+        {
+            <BookConflictResolver Conflict="c" IsBusy="isBusy"
+                                  OnResolve="r => ResolveBook(c, r)" OnCancel="() => bookConflicts.Remove(c)" />
+        }
+
+        @if (overview == null)
+        {
+            <div class="d-flex justify-content-center my-5"><div class="spinner-border text-primary" role="status"></div></div>
+        }
+        else
+        {
+            var rows = showBooks ? overview.Books : overview.Recipes;
+            var phoneRows = rows.Where(r => r.LocalId != null).ToList();
+            var serverRows = rows.Where(r => r.ServerId != null).ToList();
+            var noun = showBooks ? "book" : "recipe";
+
+            <div class="row g-3">
+                @* -- Phone -- *@
+                <div class="col-lg-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header fw-semibold"><i class="bi bi-phone me-2"></i>On this phone <span class="badge bg-secondary ms-1">@phoneRows.Count</span></div>
+                        <div class="card-body">
+                            @if (!phoneRows.Any())
+                            {
+                                <div class="text-muted small">Nothing on the phone yet.</div>
+                            }
+                            else
+                            {
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="all-phone"
+                                           checked="@(phoneSelected.Count == phoneRows.Count)" @onchange="e => SelectAll(phoneSelected, phoneRows.Select(r => r.LocalId!.Value), (bool)e.Value!)" />
+                                    <label class="form-check-label small" for="all-phone">Select all</label>
+                                </div>
+                                <ul class="list-group list-group-flush mb-3">
+                                    @foreach (var r in phoneRows)
+                                    {
+                                        var id = r.LocalId!.Value;
+                                        <li class="list-group-item px-0 d-flex align-items-start gap-2">
+                                            <input class="form-check-input mt-1" type="checkbox" checked="@phoneSelected.Contains(id)"
+                                                   @onchange="e => Toggle(phoneSelected, id, (bool)e.Value!)" />
+                                            <div class="flex-grow-1">
+                                                <div>@r.Name <span class="badge @BadgeClass(r.Status) ms-1">@StatusText(r.Status)</span></div>
+                                                <div class="text-muted small">Phone ID @id@(r.ServerId != null ? $" | Server ID {r.ServerId}" : "")@(r.Detail != null ? $" | {r.Detail}" : "")</div>
+                                            </div>
+                                        </li>
+                                    }
+                                </ul>
+                                <button class="btn btn-primary btn-sm" disabled="@(isBusy || phoneSelected.Count == 0 || overview.ServerError != null)" @onclick="Upload">
+                                    <i class="bi bi-cloud-arrow-up me-1"></i>Upload selected (@phoneSelected.Count)
+                                </button>
+                                @if (showBooks)
+                                {
+                                    <div class="form-text">Books bring the recipes they contain.</div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                @* -- Server -- *@
+                <div class="col-lg-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header fw-semibold"><i class="bi bi-cloud me-2"></i>On the server <span class="badge bg-secondary ms-1">@serverRows.Count</span></div>
+                        <div class="card-body">
+                            @if (overview.ServerError != null)
+                            {
+                                <div class="text-muted small">Not connected.</div>
+                            }
+                            else if (!serverRows.Any())
+                            {
+                                <div class="text-muted small">Nothing on the server.</div>
+                            }
+                            else
+                            {
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" id="all-server"
+                                           checked="@(serverSelected.Count == serverRows.Count)" @onchange="e => SelectAll(serverSelected, serverRows.Select(r => r.ServerId!.Value), (bool)e.Value!)" />
+                                    <label class="form-check-label small" for="all-server">Select all</label>
+                                </div>
+                                <ul class="list-group list-group-flush mb-3">
+                                    @foreach (var r in serverRows)
+                                    {
+                                        var id = r.ServerId!.Value;
+                                        <li class="list-group-item px-0 d-flex align-items-start gap-2">
+                                            <input class="form-check-input mt-1" type="checkbox" checked="@serverSelected.Contains(id)"
+                                                   @onchange="e => Toggle(serverSelected, id, (bool)e.Value!)" />
+                                            <div class="flex-grow-1">
+                                                <div>@r.Name <span class="badge @BadgeClass(r.Status) ms-1">@StatusText(r.Status)</span></div>
+                                                <div class="text-muted small">Server ID @id@(r.LocalId != null ? $" | Phone ID {r.LocalId}" : "")@(r.Detail != null ? $" | {r.Detail}" : "")</div>
+                                            </div>
+                                        </li>
+                                    }
+                                </ul>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button class="btn btn-primary btn-sm" disabled="@(isBusy || serverSelected.Count == 0)" @onclick="Download">
+                                        <i class="bi bi-cloud-arrow-down me-1"></i>Download selected (@serverSelected.Count)
+                                    </button>
+                                    <button class="btn btn-outline-danger btn-sm" disabled="@(isBusy || serverSelected.Count == 0)" @onclick="() => confirmDelete = true">
+                                        <i class="bi bi-trash me-1"></i>Delete on server (@serverSelected.Count)
+                                    </button>
+                                </div>
+                                <div class="form-text">Deleting on the server does not delete the copy on the phone, and deleting on the phone does not touch the server.</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@if (confirmDelete)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background:rgba(0,0,0,.5)">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-trash me-2"></i>Delete on server</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => confirmDelete = false"></button>
+                </div>
+                <div class="modal-body">
+                    Delete @serverSelected.Count selected @(showBooks ? "book" : "recipe")@(serverSelected.Count == 1 ? "" : "s") from the <strong>server</strong>?
+                    The copies on this phone are kept.
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" @onclick="() => confirmDelete = false">Cancel</button>
+                    <button class="btn btn-danger" disabled="@isBusy" @onclick="DeleteOnServer">Delete on server</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ISyncService? sync;
+    private SyncOverview? overview;
+    private bool showBooks;
+    private bool isBusy;
+    private bool confirmDelete;
+
+    private readonly HashSet<int> phoneSelected = new();
+    private readonly HashSet<int> serverSelected = new();
+    private readonly List<RecipeConflict> recipeConflicts = new();
+    private readonly List<BookConflict> bookConflicts = new();
+
+    private string? resultText;
+    private List<string> messages = new();
+    private List<string> errors = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        sync = services.GetService(typeof(ISyncService)) as ISyncService;
+        if (sync != null) await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        isBusy = true;
+        try
+        {
+            overview = await sync!.GetOverviewAsync();
+            phoneSelected.Clear();
+            serverSelected.Clear();
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void SetTab(bool books)
+    {
+        showBooks = books;
+        phoneSelected.Clear();
+        serverSelected.Clear();
+    }
+
+    private static void Toggle(HashSet<int> set, int id, bool on)
+    {
+        if (on) set.Add(id); else set.Remove(id);
+    }
+
+    private static void SelectAll(HashSet<int> set, IEnumerable<int> ids, bool on)
+    {
+        set.Clear();
+        if (on) foreach (var id in ids) set.Add(id);
+    }
+
+    private async Task Upload() => await RunAsync(async () =>
+        showBooks ? await sync!.UploadBooksAsync(phoneSelected.ToList()) : await sync!.UploadRecipesAsync(phoneSelected.ToList()), "Upload");
+
+    private async Task Download() => await RunAsync(async () =>
+        showBooks ? await sync!.DownloadBooksAsync(serverSelected.ToList()) : await sync!.DownloadRecipesAsync(serverSelected.ToList()), "Download");
+
+    private async Task ResolveRecipe(RecipeConflict conflict, ConflictResolution resolution) => await RunAsync(async () =>
+    {
+        recipeConflicts.Remove(conflict);
+        return await sync!.ResolveRecipeConflictAsync(conflict, resolution);
+    }, "Resolve");
+
+    private async Task ResolveBook(BookConflict conflict, ConflictResolution resolution) => await RunAsync(async () =>
+    {
+        bookConflicts.Remove(conflict);
+        return await sync!.ResolveBookConflictAsync(conflict, resolution);
+    }, "Resolve");
+
+    private async Task DeleteOnServer()
+    {
+        isBusy = true;
+        confirmDelete = false;
+        try
+        {
+            var deleted = 0;
+            foreach (var id in serverSelected.ToList())
+            {
+                var ok = showBooks ? await sync!.DeleteServerBookAsync(id) : await sync!.DeleteServerRecipeAsync(id);
+                if (ok) deleted++;
+            }
+            ShowResult($"Deleted {deleted} on the server.", new List<string>(), new List<string>());
+            await Refresh();
+        }
+        catch (Exception ex)
+        {
+            ShowResult("Delete failed.", new List<string>(), new List<string> { ex.Message });
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task RunAsync(Func<Task<SyncResult>> action, string verb)
+    {
+        isBusy = true;
+        try
+        {
+            var result = await action();
+            recipeConflicts.AddRange(result.RecipeConflicts);
+            bookConflicts.AddRange(result.BookConflicts);
+
+            var parts = new List<string>();
+            if (result.Created > 0) parts.Add($"{result.Created} created");
+            if (result.Updated > 0) parts.Add($"{result.Updated} updated");
+            if (result.Skipped > 0) parts.Add($"{result.Skipped} unchanged or skipped");
+            var conflictCount = result.RecipeConflicts.Count + result.BookConflicts.Count;
+            if (conflictCount > 0) parts.Add($"{conflictCount} need a decision");
+            ShowResult($"{verb} finished: {(parts.Count == 0 ? "nothing to do" : string.Join(", ", parts))}.", result.Messages, result.Errors);
+
+            await Refresh();
+        }
+        catch (Exception ex)
+        {
+            ShowResult($"{verb} failed.", new List<string>(), new List<string> { ex.Message });
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void ShowResult(string text, List<string> msgs, List<string> errs)
+    {
+        resultText = text;
+        messages = msgs;
+        errors = errs;
+    }
+
+    private void ClearResult() => resultText = null;
+
+    private static string StatusText(SyncStatus s) => s switch
+    {
+        SyncStatus.InSync => "In sync",
+        SyncStatus.NotOnPhone => "Not on phone",
+        SyncStatus.NotOnServer => "Phone only",
+        SyncStatus.PhoneChanged => "Changed on phone",
+        SyncStatus.ServerChanged => "Changed on server",
+        SyncStatus.Conflict => "Conflict",
+        SyncStatus.PossibleDuplicate => "Same name",
+        _ => s.ToString()
+    };
+
+    private static string BadgeClass(SyncStatus s) => s switch
+    {
+        SyncStatus.InSync => "bg-success",
+        SyncStatus.NotOnPhone or SyncStatus.NotOnServer => "bg-secondary",
+        SyncStatus.PhoneChanged or SyncStatus.ServerChanged => "bg-warning text-dark",
+        _ => "bg-danger"
+    };
+}

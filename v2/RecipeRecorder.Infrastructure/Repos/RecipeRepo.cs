@@ -64,6 +64,24 @@ namespace RecipeRecorder.Infrastructure.Repos
             }
         }
 
+        public async Task<Dictionary<int, IReadOnlyCollection<string>>> GetTagsByRecipeAsync()
+        {
+            var result = new Dictionary<int, IReadOnlyCollection<string>>();
+            if (await ConnectionChecker.IsDBUp(_context))
+            {
+                var rows = await _context.RecipeTags
+                    .AsNoTracking()
+                    .Select(t => new { t.RecipeId, t.Tag })
+                    .ToListAsync();
+
+                foreach (var id in await _context.Recipes.AsNoTracking().Select(r => r.Id).ToListAsync())
+                    result[id] = Array.Empty<string>();
+
+                foreach (var group in rows.GroupBy(r => r.RecipeId))
+                    result[group.Key] = group.Select(r => r.Tag).ToList();
+            }
+            return result;
+        }
         public async Task DeleteAsync(int id)
         {
             if (await ConnectionChecker.IsDBUp(_context)) {             

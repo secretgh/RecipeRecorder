@@ -1,10 +1,15 @@
 @page "/recipes/import"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
 @using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Application.Services
 @using RecipeRecorder.Shared.Classes
 @using RecipeRecorder.Shared.DTOs
 @using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard
 @inject IRecipeService service
 @inject NavigationManager nav
+@inject IServiceProvider services
+@inject IJSRuntime js
 
 <PageTitle>Import Recipe</PageTitle>
 
@@ -13,7 +18,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h2 class="mb-0"><i class="bi bi-cloud-download me-2"></i>Import Recipe</h2>
-            <p class="text-muted small mb-0">Paste a recipe URL to import it automatically, or paste raw text to edit manually.</p>
+            <p class="text-muted small mb-0">Add a recipe from a web link, a photo of a recipe, or pasted text. Each one ends in the same editor, so you can check and correct it before saving.</p>
         </div>
         <a href="/recipes" class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-arrow-left me-1"></i>Back
@@ -23,6 +28,30 @@
     @* ══════════════════════════════════════════════════════════════════════════
        STATE 1 — URL input
        ══════════════════════════════════════════════════════════════════════════ *@
+    @if (ShowPicker)
+    {
+        <ul class="nav nav-pills nav-fill mb-3">
+            <li class="nav-item">
+                <button type="button" class="nav-link @(source == ImportSource.Url ? "active" : "")" @onclick="() => ChooseSource(ImportSource.Url)">
+                    <i class="bi bi-link-45deg me-1"></i>Web link
+                </button>
+            </li>
+            @if (recognizer != null)
+            {
+                <li class="nav-item">
+                    <button type="button" class="nav-link @(source == ImportSource.Photo ? "active" : "")" @onclick="() => ChooseSource(ImportSource.Photo)">
+                        <i class="bi bi-camera me-1"></i>Photo
+                    </button>
+                </li>
+            }
+            <li class="nav-item">
+                <button type="button" class="nav-link @(source == ImportSource.Text ? "active" : "")" @onclick="() => ChooseSource(ImportSource.Text)">
+                    <i class="bi bi-clipboard me-1"></i>Paste text
+                </button>
+            </li>
+        </ul>
+    }
+
     @if (state == ImportState.UrlEntry)
     {
         <div class="card shadow-sm mb-4">
@@ -66,13 +95,6 @@
             </div>
         </div>
 
-        @* Manual paste shortcut *@
-        <div class="text-center text-muted small">
-            — or —
-            <button class="btn btn-link btn-sm p-0 ms-1" @onclick="GoToPasteFallback">
-                paste recipe text manually
-            </button>
-        </div>
     }
 
     @* ══════════════════════════════════════════════════════════════════════════
@@ -158,6 +180,112 @@
             </div>
         }
 
+        @if (recognizer != null && (source == ImportSource.Photo || !ShowPicker))
+        {
+            <div class="card shadow-sm mb-3">
+                <div class="card-header fw-semibold"><i class="bi bi-camera me-2"></i>Read a recipe photo</div>
+                <div class="card-body">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        @if (capture != null)
+                        {
+                            <button class="btn btn-primary btn-sm" disabled="@(isReadingPhoto || !capture.IsCameraAvailable)" @onclick="TakePhoto">
+                                <i class="bi bi-camera me-1"></i>Take photo
+                            </button>
+                            <button class="btn btn-outline-primary btn-sm" disabled="@isReadingPhoto" @onclick="PickPhotos">
+                                <i class="bi bi-images me-1"></i>Choose photo
+                            </button>
+                        }
+                        else
+                        {
+                            <InputFile OnChange="OnFilesSelected" accept="image/*" multiple disabled="@isReadingPhoto"
+                                       class="form-control form-control-sm" style="max-width:360px" />
+                        }
+                    </div>
+
+                    @if (isReadingPhoto)
+                    {
+                        <div class="mt-2 small text-muted">
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            Reading photo @photoProgress...
+                            @if (capture == null)
+                            {
+                                <span>The first photo can take a while because the text reader downloads first.</span>
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrEmpty(photoMessage))
+                    {
+                        <div class="mt-2 small text-success"><i class="bi bi-check-circle me-1"></i>@photoMessage</div>
+                    }
+                    @if (!string.IsNullOrEmpty(photoError))
+                    {
+                        <div class="mt-2 small text-danger"><i class="bi bi-exclamation-circle me-1"></i>@photoError</div>
+                    }
+
+                    <div class="form-text">
+                        Works best with printed text, photographed straight on in good light. The text it reads is shown first so you can fix mistakes before it is added to the recipe text.
+                        Check it for mistakes before you press Parse. Photos are not saved. For a recipe on several pages, add each page in turn and the text is joined in order.
+                    </div>
+                </div>
+            </div>
+        }
+        @* Text read from photos, shown for checking before it joins the recipe text *@
+        @foreach (var pending in pendingPhotos.ToList())
+        {
+            <div class="card shadow-sm border-primary mb-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span class="fw-semibold"><i class="bi bi-eye me-2"></i>Photo @pending.Number: check the text</span>
+                    @if (pending.Thumbnail != null)
+                    {
+                        <button class="btn btn-link btn-sm p-0" @onclick="() => pending.ShowPhoto = !pending.ShowPhoto">
+                            @(pending.ShowPhoto ? "Hide photo" : "Show photo")
+                        </button>
+                    }
+                </div>
+                <div class="card-body">
+                    @if (pending.ShowPhoto && pending.Thumbnail != null)
+                    {
+                        <img src="@pending.Thumbnail" class="img-fluid rounded border mb-2" style="max-height:260px" alt="Recipe photo" />
+                    }
+
+                    @if (pending.Suggestions.Any())
+                    {
+                        <div class="mb-2">
+                            <div class="small text-muted mb-1">
+                                <i class="bi bi-spellcheck me-1"></i>These words look misread or cut short. Tap one to fix it:
+                            </div>
+                            @foreach (var s in pending.Suggestions)
+                            {
+                                <button class="btn btn-outline-warning btn-sm me-1 mb-1" title="@s.Reason"
+                                        @onclick="() => ApplySuggestion(pending, s)">
+                                    @s.Word &rarr; @s.Replacement
+                                </button>
+                            }
+                            <button class="btn btn-link btn-sm mb-1" @onclick="() => ApplyAllSuggestions(pending)">Fix all</button>
+                        </div>
+                    }
+
+                    <textarea class="form-control font-monospace" rows="10"
+                              @bind="pending.Text" @bind:event="oninput" @onblur="() => Recheck(pending)"></textarea>
+                    <div class="form-text">
+                        Edit anything that is wrong. A line starting with <code># </code> is the title. Words are checked again when you leave the box.
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                        <button class="btn btn-primary btn-sm" @onclick="() => AddPending(pending)">
+                            <i class="bi bi-plus-circle me-1"></i>Add to recipe text
+                        </button>
+                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => DiscardPending(pending)">
+                            <i class="bi bi-x-circle me-1"></i>Discard
+                        </button>
+                        @if (pendingPhotos.Count > 1)
+                        {
+                            <button class="btn btn-outline-primary btn-sm ms-auto" @onclick="AddAllPending">Add all photos</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
         <div class="card shadow-sm mb-3">
             <div class="card-body">
                 <label for="recipeName" class="form-label fw-semibold">Recipe Name</label>
@@ -174,8 +302,14 @@
                           @bind:event="oninput">
                 </textarea>
                 <div class="form-text">
-                    Ingredients are detected as lines starting with a quantity (e.g. "2 cups flour").
-                    Steps are detected as numbered lines or separate paragraphs.
+                    Ingredients are detected from an Ingredients heading or lines that start with a quantity
+                    (e.g. "2 cups flour", "one onion", "a pinch of salt"). Steps are numbered lines or separate paragraphs,
+                    and each ingredient mentioned in a step is marked with <code>#</code>.
+                </div>
+                <div class="form-text">
+                    <i class="bi bi-fonts me-1"></i>Pasting from a web page or document keeps its fonts as hints:
+                    large text becomes <code># Title</code> and bold lines become <code>## Heading</code>.
+                    You can type these yourself to tell the importer which line is the title.
                 </div>
             </div>
         </div>
@@ -192,6 +326,41 @@
 </div>
 
 @code {
+    // ── Where the recipe comes from ───────────────────────────────────────────
+    private enum ImportSource { Url, Photo, Text }
+    private ImportSource source = ImportSource.Url;
+
+    /// <summary>Opens the page on one source: <c>url</c>, <c>photo</c> or <c>text</c> (<c>/recipes/import?mode=photo</c>).</summary>
+    [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
+    private string? appliedMode;
+
+    /// <summary>The Web link / Photo / Paste text tabs show before a recipe is parsed, but not when a URL fell back to text.</summary>
+    private bool ShowPicker => state == ImportState.UrlEntry
+        || (state == ImportState.PasteFallback && string.IsNullOrEmpty(importResult?.SourceUrl));
+
+    protected override void OnParametersSet()
+    {
+        if (Mode == appliedMode) return;
+        appliedMode = Mode;
+        if (!ShowPicker) return;
+
+        ChooseSource(Mode?.ToLowerInvariant() switch
+        {
+            "photo" => ImportSource.Photo,
+            "text" => ImportSource.Text,
+            _ => ImportSource.Url
+        });
+    }
+
+    private void ChooseSource(ImportSource chosen)
+    {
+        // A phone-less device with no text reader has no Photo tab, so fall back to pasting.
+        if (chosen == ImportSource.Photo && recognizer == null) chosen = ImportSource.Text;
+
+        source = chosen;
+        state = chosen == ImportSource.Url ? ImportState.UrlEntry : ImportState.PasteFallback;
+    }
+
     // ── State machine ─────────────────────────────────────────────────────────
     private enum ImportState { UrlEntry, Preview, PasteFallback }
     private ImportState state = ImportState.UrlEntry;
@@ -210,6 +379,30 @@
     // ── Paste fallback ────────────────────────────────────────────────────────
     private string pasteText = string.Empty;
     private string pasteName = string.Empty;
+
+    // Photo reading
+    private IPhotoTextRecognizer? recognizer;
+    private IPhotoCapture? capture;
+    private bool isReadingPhoto;
+    private string photoProgress = string.Empty;
+    private string? photoMessage;
+    private string? photoError;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Lets the recipe text box keep fonts (title size, bold) when text is pasted from a web page or document.
+        if (state == ImportState.PasteFallback)
+        {
+            try { await js.InvokeVoidAsync("recipePaste.attach", "pasteBox"); }
+            catch (JSException) { /* script not loaded: plain paste still works */ }
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        recognizer = services.GetService(typeof(IPhotoTextRecognizer)) as IPhotoTextRecognizer;
+        capture = services.GetService(typeof(IPhotoCapture)) as IPhotoCapture;
+    }
 
     // ── URL import flow ───────────────────────────────────────────────────────
 
@@ -250,45 +443,12 @@
         }
     }
 
-    private void GoToPasteFallback()
-    {
-        pasteText = string.Empty;
-        pasteName = string.Empty;
-        state = ImportState.PasteFallback;
-    }
-
     // ── Paste fallback flow ───────────────────────────────────────────────────
 
     private void ParsePastedText()
     {
-        // Build a minimal RecipeDto from the pasted text by detecting
-        // ingredient lines (start with a number) and treating everything
-        // else as steps.
-        var dto = new RecipeDto { RecipeName = pasteName.Trim() };
-
-        var lines = pasteText
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => l.Trim())
-            .Where(l => l.Length > 0)
-            .ToList();
-
-        foreach (var line in lines)
-        {
-            // Heuristic: starts with a digit → likely an ingredient line
-            if (Regex.IsMatch(line, @"^\d") && dto.Steps.Count == 0)
-            {
-                dto.Ingredients.Add(new RecipeIngredientDto
-                {
-                    Quantity   = 1,
-                    Ingredient = new IngredientDto { IngredientName = line }
-                });
-            }
-            else
-            {
-                dto.Steps.Add(new RecipeStepDto { Instruction = line });
-            }
-        }
-
+        // Headings (Ingredients, Directions), numbered steps and quantity lines are detected by RecipeTextParser.
+        var dto = RecipeTextParser.Parse(pasteName, pasteText);
         wizardData = BuildWizardData(dto);
 
         // If we came from a URL import, keep the importResult for the banner
@@ -302,6 +462,15 @@
 
     private static RecipeWizardData BuildWizardData(RecipeDto dto)
     {
+        // Mark ingredient mentions in the steps with #, so the ingredient editor finds them.
+        // Text that was already marked (from the paste parser) is left as it is.
+        var ingredientNames = dto.Ingredients
+            .Select(i => i.Ingredient?.IngredientName ?? string.Empty)
+            .Where(n => n.Length > 0)
+            .ToList();
+        foreach (var step in dto.Steps)
+            step.Instruction = StepIngredientMarker.Mark(step.Instruction, ingredientNames).Text;
+
         return new RecipeWizardData
         {
             Recipe = dto,
@@ -310,17 +479,11 @@
                 {
                     StepNumber = i + 1,
                     Text       = s.Instruction,
-                    ParsedData = new ParsedStepData
-                    {
-                        StepNumber   = i + 1,
-                        OriginalText = s.Instruction,
-                        Ingredients  = new List<string>()
-                    }
+                    ParsedData = StepMarkup.Parse(i + 1, s.Instruction)
                 })
                 .ToList()
         };
     }
-
     private void OnRecipeDataChanged(RecipeWizardData updated) => wizardData = updated;
 
     private bool CanSave() =>
@@ -352,9 +515,211 @@
         }
     }
 
+    // -- Photo flow -------------------------------------------------------------
+
+    private const long MaxPhotoBytes = 15 * 1024 * 1024;
+
+    private async Task TakePhoto()
+    {
+        if (capture == null) return;
+        try
+        {
+            var bytes = await capture.TakePhotoAsync();
+            if (bytes != null) await ReadPhotosAsync(new List<(byte[], string?)> { (bytes, "image/jpeg") });
+        }
+        catch (Exception ex)
+        {
+            photoError = $"The camera could not be used: {ex.Message}";
+        }
+    }
+
+    private async Task PickPhotos()
+    {
+        if (capture == null) return;
+        try
+        {
+            var photos = await capture.PickPhotosAsync();
+            if (photos.Count > 0) await ReadPhotosAsync(photos.Select(p => (p, (string?)"image/jpeg")).ToList());
+        }
+        catch (Exception ex)
+        {
+            photoError = $"The photos could not be opened: {ex.Message}";
+        }
+    }
+
+    private async Task OnFilesSelected(InputFileChangeEventArgs e)
+    {
+        var photos = new List<(byte[], string?)>();
+        photoError = null;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(10))
+            {
+                if (file.Size > MaxPhotoBytes)
+                {
+                    photoError = $"{file.Name} is larger than 15 MB and was skipped.";
+                    continue;
+                }
+                using var stream = file.OpenReadStream(MaxPhotoBytes);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                photos.Add((buffer.ToArray(), file.ContentType));
+            }
+        }
+        catch (Exception ex)
+        {
+            photoError = $"The photo could not be opened: {ex.Message}";
+        }
+
+        if (photos.Count > 0) await ReadPhotosAsync(photos);
+    }
+
+    private sealed class PendingPhoto
+    {
+        public int Number { get; init; }
+        public string? Thumbnail { get; set; }
+        public bool ShowPhoto { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public List<WordSuggestion> Suggestions { get; set; } = new();
+    }
+
+    private readonly List<PendingPhoto> pendingPhotos = new();
+    private int photoCounter;
+    private List<string>? knownWords;
+
+    /// <summary>
+    /// Reads each photo in order. The text is cleaned of certain OCR slips and shown for checking in a card of its own.
+    /// It joins the recipe text only when the user adds it.
+    /// </summary>
+    private async Task ReadPhotosAsync(List<(byte[] Data, string? Type)> photos)
+    {
+        if (recognizer == null) return;
+
+        isReadingPhoto = true;
+        photoMessage = null;
+        photoError = null;
+        var read = 0;
+
+        try
+        {
+            await EnsureKnownWordsAsync();
+
+            for (var i = 0; i < photos.Count; i++)
+            {
+                photoProgress = $"{i + 1} of {photos.Count}";
+                StateHasChanged();
+
+                var thumbnail = await MakeThumbnailAsync(photos[i].Data, photos[i].Type);
+
+                var result = await recognizer.RecognizeAsync(photos[i].Data, photos[i].Type);
+                if (!result.Success)
+                {
+                    photoError = result.Error;
+                    await ReleaseThumbnailAsync(thumbnail);
+                    continue;
+                }
+
+                var text = OcrCleanup.Fix(result.Text).Trim();
+                pendingPhotos.Add(new PendingPhoto
+                {
+                    Number = ++photoCounter,
+                    Thumbnail = thumbnail,
+                    ShowPhoto = photos.Count == 1,
+                    Text = text,
+                    Suggestions = RecipeWordChecker.Check(text, knownWords).ToList()
+                });
+                read++;
+            }
+        }
+        finally
+        {
+            isReadingPhoto = false;
+        }
+
+        if (read > 0)
+            photoMessage = $"Read {read} photo{(read == 1 ? "" : "s")}. Check the text below, fix any mistakes, then add it.";
+    }
+
+    private async Task EnsureKnownWordsAsync()
+    {
+        if (knownWords != null) return;
+        try
+        {
+            knownWords = (await service.GetAllIngredientsAsync()).Select(i => i.IngredientName).ToList();
+        }
+        catch
+        {
+            knownWords = new List<string>();   // the built-in recipe words still work
+        }
+    }
+
+    private void Recheck(PendingPhoto pending) =>
+        pending.Suggestions = RecipeWordChecker.Check(pending.Text, knownWords).ToList();
+
+    private void ApplySuggestion(PendingPhoto pending, WordSuggestion suggestion)
+    {
+        pending.Text = RecipeWordChecker.Apply(pending.Text, suggestion.Word, suggestion.Replacement);
+        Recheck(pending);
+    }
+
+    private void ApplyAllSuggestions(PendingPhoto pending)
+    {
+        foreach (var suggestion in pending.Suggestions.ToList())
+            pending.Text = RecipeWordChecker.Apply(pending.Text, suggestion.Word, suggestion.Replacement);
+        Recheck(pending);
+    }
+
+    private async Task AddPending(PendingPhoto pending)
+    {
+        var text = pending.Text.Trim();
+        if (text.Length > 0)
+            pasteText = string.IsNullOrWhiteSpace(pasteText) ? text : pasteText.TrimEnd() + "\n\n" + text;
+
+        if (string.IsNullOrWhiteSpace(pasteName))
+            pasteName = RecipeTextParser.GuessTitle(pasteText) ?? string.Empty;
+
+        pendingPhotos.Remove(pending);
+        await ReleaseThumbnailAsync(pending.Thumbnail);
+        photoMessage = "Added to the recipe text below. Press Parse & Edit when all the text is in.";
+    }
+
+    private async Task AddAllPending()
+    {
+        foreach (var pending in pendingPhotos.ToList())
+            await AddPending(pending);
+    }
+
+    private async Task DiscardPending(PendingPhoto pending)
+    {
+        pendingPhotos.Remove(pending);
+        await ReleaseThumbnailAsync(pending.Thumbnail);
+    }
+
+    /// <summary>A small copy of the photo to show next to its text. Null if the browser cannot make one.</summary>
+    private async Task<string?> MakeThumbnailAsync(byte[] image, string? contentType)
+    {
+        try
+        {
+            using var stream = new MemoryStream(image);
+            using var reference = new DotNetStreamReference(stream);
+            return await js.InvokeAsync<string>("recipePaste.thumbnail", reference, contentType ?? "image/jpeg");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task ReleaseThumbnailAsync(string? thumbnail)
+    {
+        if (thumbnail == null) return;
+        try { await js.InvokeVoidAsync("recipePaste.release", thumbnail); }
+        catch { /* the page is going away */ }
+    }
     private void Reset()
     {
         state        = ImportState.UrlEntry;
+        source       = ImportSource.Url;
         urlInput     = string.Empty;
         fetchError   = string.Empty;
         importResult = null;
@@ -362,5 +727,9 @@
         pasteText    = string.Empty;
         pasteName    = string.Empty;
         saveError    = false;
+        photoMessage = null;
+        photoError   = null;
+        foreach (var pending in pendingPhotos) _ = ReleaseThumbnailAsync(pending.Thumbnail);
+        pendingPhotos.Clear();
     }
 }

@@ -64,6 +64,27 @@ Returns `204 No Content` on success, `404 Not Found` if the keep ingredient does
 
 ---
 
+## RecipeBooksController
+**File:** `API/Controllers/RecipeBooksController.cs`  
+**Route:** `api/recipebooks`  
+**Dependencies:** `IRecipeBookService`
+
+Thin controller for recipe books. `ArgumentException` from the domain (bad name, color, or tag) is returned as `400 Bad Request` with the message as the body.
+
+| Action | Route | Body | Responses |
+|---|---|---|---|
+| `GetAll()` | `GET api/recipebooks` | | 200 list of `RecipeBookDto` |
+| `Get(int id)` | `GET api/recipebooks/{id}` | | 200 or 404 |
+| `Create(RecipeBookDto dto)` | `POST api/recipebooks` | `RecipeBookDto` | 201 or 400 |
+| `Update(int id, RecipeBookDto dto)` | `PUT api/recipebooks/{id}` | `RecipeBookDto` | 204, 404 or 400 |
+| `Delete(int id)` | `DELETE api/recipebooks/{id}` | | 204 or 404 |
+| `AddRecipe(int id, int recipeId)` | `POST api/recipebooks/{id}/recipes/{recipeId}` | | 204 or 404 |
+| `RemoveRecipe(int id, int recipeId)` | `DELETE api/recipebooks/{id}/recipes/{recipeId}` | | 204 or 404 |
+
+**Called by:** `RecipeBookAppService` (client). Behavior details are in [recipe-books.md](./recipe-books.md).
+
+---
+
 ## Program.cs
 **File:** `API/Program.cs`
 
@@ -77,6 +98,8 @@ Bootstraps the API and wires up the full dependency chain from Infrastructure th
 | `AddScoped<IRecipeRepo, RecipeRepo>` | `IRecipeRepo` | `RecipeRepo` | Scoped |
 | `AddScoped<IIngredientRepo, IngredientRepo>` | `IIngredientRepo` | `IngredientRepo` | Scoped |
 | `AddScoped<IRecipeService, RecipeAPIService>` | `IRecipeService` | `RecipeAPIService` | Scoped |
+| `AddScoped<IRecipeBookRepo, RecipeBookRepo>` | `IRecipeBookRepo` | `RecipeBookRepo` | Scoped |
+| `AddScoped<IRecipeBookService, RecipeBookAPIService>` | `IRecipeBookService` | `RecipeBookAPIService` | Scoped |
 | `AddControllers` | — | MVC controller pipeline | — |
 
 ### CORS Policy

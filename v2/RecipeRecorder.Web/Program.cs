@@ -12,6 +12,8 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 builder.Services.AddScoped<IApiSettings, LocalStorageApiSettings>();
 builder.Services.AddScoped<IRecipeService, RecipeAppService>();
+builder.Services.AddScoped<IRecipeBookService, RecipeBookAppService>();
 builder.Services.AddScoped<ThemeService>();
+builder.Services.AddScoped<IPhotoTextRecognizer, WebPhotoTextRecognizer>();
 
 await builder.Build().RunAsync();

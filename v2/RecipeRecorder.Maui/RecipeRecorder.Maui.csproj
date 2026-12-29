@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
 
     <PropertyGroup>
         <TargetFrameworks>net9.0-android;net9.0-ios;net9.0-maccatalyst</TargetFrameworks>
@@ -71,7 +71,18 @@
     <ItemGroup>
       <ProjectReference Include="..\..\RecipeRecorder.SharedComponents\RecipeRecorder.SharedComponents.csproj" />
       <ProjectReference Include="..\RecipeRecorder.Application\RecipeRecorder.Application.csproj" />
+      <ProjectReference Include="..\RecipeRecorder.Local\RecipeRecorder.Local.csproj" />
       <ProjectReference Include="..\RecipeRecorder.Shared\RecipeRecorder.Shared.csproj" />
     </ItemGroup>
 
+    <!-- Free on-device text recognition for recipe photos (Google ML Kit, model bundled in the app). -->
+    <ItemGroup Condition="$(TargetFramework.Contains('-android'))">
+        <PackageReference Include="Xamarin.Google.MLKit.TextRecognition" Version="116.0.1.9" />
+        <!-- ML Kit 116.0.1.x pulls newer AndroidX libraries. These keep their Kotlin extension packages on matching
+             versions; otherwise the Android build fails with duplicate androidx.fragment.app.FragmentKt classes. -->
+        <PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.0" />
+        <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData" Version="2.11.0.1" />
+        <PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" Version="2.11.0.1" />
+        <PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.6.0.1" />
+    </ItemGroup>
 </Project>

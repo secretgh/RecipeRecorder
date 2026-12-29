@@ -1,0 +1,71 @@
+@using RecipeRecorder.Application.Interfaces
+@inject NavigationManager nav
+@inject IServiceProvider services
+
+@* The "new recipe" button. The main part writes a recipe from scratch; the arrow opens the other ways to add one. *@
+<div class="btn-group position-relative">
+    <button type="button" class="btn btn-primary" @onclick="@(() => Go("/recipes/create"))">
+        <i class="bi bi-plus-circle me-1"></i><span class="@LabelClass">@Label</span>
+    </button>
+    <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split"
+            aria-expanded="@open.ToString().ToLowerInvariant()" aria-label="More ways to add a recipe"
+            @onclick="Toggle">
+    </button>
+
+    @if (open)
+    {
+        <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index:1000" @onclick="Close"></div>
+        <ul class="dropdown-menu dropdown-menu-end show" style="z-index:1001; right:0; top:100%">
+            <li>
+                <button type="button" class="dropdown-item" @onclick="@(() => Go("/recipes/create"))">
+                    <i class="bi bi-pencil-square me-2"></i>Write a recipe
+                </button>
+            </li>
+            <li><hr class="dropdown-divider" /></li>
+            <li>
+                <button type="button" class="dropdown-item" @onclick="@(() => Go("/recipes/import?mode=url"))">
+                    <i class="bi bi-cloud-download me-2"></i>Import from a web link
+                </button>
+            </li>
+            @if (hasPhotoReader)
+            {
+                <li>
+                    <button type="button" class="dropdown-item" @onclick="@(() => Go("/recipes/import?mode=photo"))">
+                        <i class="bi bi-camera me-2"></i>Take or choose a photo
+                    </button>
+                </li>
+            }
+            <li>
+                <button type="button" class="dropdown-item" @onclick="@(() => Go("/recipes/import?mode=text"))">
+                    <i class="bi bi-clipboard me-2"></i>Paste recipe text
+                </button>
+            </li>
+        </ul>
+    }
+</div>
+
+@code {
+    /// <summary>Text on the main button.</summary>
+    [Parameter] public string Label { get; set; } = "New Recipe";
+
+    /// <summary>Hide the text on narrow screens and show only the icon.</summary>
+    [Parameter] public bool HideLabelOnSmall { get; set; }
+
+    private bool open;
+    private bool hasPhotoReader;
+
+    private string LabelClass => HideLabelOnSmall ? "d-none d-sm-inline" : string.Empty;
+
+    protected override void OnInitialized() =>
+        hasPhotoReader = services.GetService(typeof(IPhotoTextRecognizer)) != null;
+
+    private void Toggle() => open = !open;
+
+    private void Close() => open = false;
+
+    private void Go(string url)
+    {
+        open = false;
+        nav.NavigateTo(url);
+    }
+}

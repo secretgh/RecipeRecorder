@@ -7,6 +7,7 @@
 
 ---
 
+> **MAUI app update:** the MAUI app now works from its own database on the phone and no longer needs the API or a tunnel for normal use. A tunnel (or other route to the API) is only needed while you use the **Sync** tab. On the phone, the Config page card is called "Sync Server" and its URL is used only for sync. Everything below still describes how the URL and tunnel work. See [phone-database-and-sync.md](./phone-database-and-sync.md). The web app is unchanged and still calls the API for everything.
 ## The problem
 
 Both clients (the Blazor web app and the MAUI app) call the REST API over HTTP. During development the API runs on the PC at `https://localhost:7187`.

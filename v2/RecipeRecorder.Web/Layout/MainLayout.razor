@@ -1,4 +1,4 @@
-﻿@using RecipeRecorder.SharedComponents.Components.TabNavigation
+@using RecipeRecorder.SharedComponents.Components.TabNavigation
 @using RecipeRecorder.SharedComponents.Services
 @inject ThemeService themeService
 @inherits LayoutComponentBase
@@ -14,7 +14,7 @@
     {
         new TabItem { Label="Home",        URL="",             Icon="bi-house-fill"       },
         new TabItem { Label="Recipes",     URL="/recipes",     Icon="bi-journal-text"     },
-        new TabItem { Label="Collections", URL="/collections", Icon="bi-collection"       },
+        new TabItem { Label = "Books", URL = "/books", Icon = "bi-book"       },
         new TabItem { Label="Ingredients", URL="/ingredients", Icon="bi-basket-fill"      },
         new TabItem { Label="Config",      URL="/config",      Icon="bi-gear-fill"        }
     };

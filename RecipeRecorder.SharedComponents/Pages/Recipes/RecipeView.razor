@@ -2,6 +2,9 @@
 @using RecipeRecorder.Shared.DTOs
 @inject IRecipeService service
 @inject NavigationManager nav
+@inject IServiceProvider services
+@using RecipeRecorder.Application.Sync
+@using RecipeRecorder.Application.Services
 @page "/recipes/{Id:int}"
 
 @* ── Delete confirmation modal ─────────────────────────────────────────── *@
@@ -92,6 +95,11 @@ else
         <!-- Header row -->
         <div class="d-flex justify-content-between align-items-start mb-3">
             <div>
+                <div class="text-muted small recipe-id" title="Recipe ids">@idText</div>
+                @{ var score = RecipeScore.Calculate(recipe); var tier = RecipeScore.TierFor(score); }
+                <div class="mb-1" title="(ingredients + steps) x (1 + words / 100)">
+                    <span class="badge @tier.BadgeClass"><i class="bi @tier.Icon me-1"></i>Score @score.ToString("N0") &middot; @tier.Name</span>
+                </div>
                 <h1 class="recipe-title mb-1">@recipe.RecipeName</h1>
                 @if (recipe.Tags.Any())
                 {
@@ -195,6 +203,7 @@ else
     private RecipeDto? recipe;
     private bool isLoading = true;
     private string? loadError;
+    private string idText = string.Empty;
 
     // ── Delete modal ──────────────────────────────────────────────────────────
     private bool showDeleteModal;
@@ -208,6 +217,7 @@ else
         try
         {
             recipe = await service.GetByIdAsync(Id);
+            idText = recipe == null ? string.Empty : await BuildIdTextAsync(recipe.Id);
         }
         catch (Exception ex)
         {
@@ -216,6 +226,25 @@ else
         finally
         {
             isLoading = false;
+        }
+    }
+
+    /// <summary>"ID 42" in the web app. On the phone the ids on both sides, from the sync link.</summary>
+    private async Task<string> BuildIdTextAsync(int id)
+    {
+        var sync = services.GetService(typeof(ISyncService)) as ISyncService;
+        if (sync == null) return $"ID {id}";
+
+        try
+        {
+            var identity = await sync.GetRecipeIdentityAsync(id);
+            var origin = identity.CreatedOnPhone ? "created on phone" : "downloaded from server";
+            var server = identity.ServerId is int sid ? $"Server ID {sid}" : "not on server";
+            return $"Phone ID {id} | {server} | {origin}";
+        }
+        catch
+        {
+            return $"Phone ID {id}";
         }
     }
 

@@ -1,0 +1,10 @@
+﻿@page "/collections"
+@page "/collections/{*Rest}"
+@inject NavigationManager nav
+
+@code {
+    // Collections were replaced by Recipe Books (/books). Keep old links and bookmarks working.
+    [Parameter] public string? Rest { get; set; }
+
+    protected override void OnInitialized() => nav.NavigateTo("/books", replace: true);
+}

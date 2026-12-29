@@ -58,6 +58,9 @@ namespace RecipeRecorder.Shared.Classes
         public int StepNumber { get; set; }
         public string Text { get; set; } = string.Empty;
         public ParsedStepData? ParsedData { get; set; }
+
+        /// <summary>Re-reads the #ingredient and @time markers from <see cref="Text"/> into <see cref="ParsedData"/>.</summary>
+        public void RefreshParsed() => ParsedData = StepMarkup.Parse(StepNumber, Text);
     
         // Convert to your DTO
         public RecipeStepDto ToDto(int recipeId)

@@ -1,4 +1,4 @@
-﻿@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.Shared.DTOs
 @* IngredientsEditor.razor *@
 <div class="ingredients-editor">
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -104,37 +104,60 @@
     private void InitializeWorkingIngredients()
     {
         workingIngredients.Clear();
-        // Add parsed ingredients
+        var used = new HashSet<RecipeIngredientDto>();
+
+        // One row per ingredient marked with # in the steps. A marked word is matched to an existing recipe
+        // ingredient by name, or by its main word ("flour" finds "All-purpose flour").
         foreach (var parsedName in ParsedIngredients)
         {
-            var existing = RecipeIngredients.FirstOrDefault(r => string.Equals(r.Ingredient?.IngredientName, parsedName,
-            StringComparison.OrdinalIgnoreCase));
+            var existing = FindExisting(parsedName, used);
+            if (existing != null) used.Add(existing);
+
             workingIngredients.Add(new WorkingIngredient
             {
                 ParsedName = parsedName,
-                DisplayName = existing?.Ingredient?.IngredientName
-            ?? parsedName,
+                DisplayName = existing?.Ingredient?.IngredientName ?? parsedName,
                 Quantity = existing?.Quantity ?? 0,
                 QuantityDesc = existing?.QuantityDesc,
-                IngredientNameModifier =
-            existing?.IngredientNameModifier
+                IngredientNameModifier = existing?.IngredientNameModifier
             });
         }
-        // Add any existing custom ingredients
-        foreach (var existing in RecipeIngredients.Where(r => !ParsedIngredients.Any(p => string.Equals(p,
-        r.Ingredient?.IngredientName, StringComparison.OrdinalIgnoreCase))))
+
+        // Ingredients that no step mentions stay as custom rows.
+        foreach (var existing in RecipeIngredients.Where(r => !used.Contains(r)))
         {
             workingIngredients.Add(new WorkingIngredient
             {
                 ParsedName = "",
-                DisplayName = existing.Ingredient?.IngredientName ??
-            "",
+                DisplayName = existing.Ingredient?.IngredientName ?? "",
                 Quantity = existing.Quantity,
                 QuantityDesc = existing.QuantityDesc,
-                IngredientNameModifier =
-            existing.IngredientNameModifier
+                IngredientNameModifier = existing.IngredientNameModifier
             });
         }
+    }
+
+    private RecipeIngredientDto? FindExisting(string parsedName, HashSet<RecipeIngredientDto> used)
+    {
+        var candidates = RecipeIngredients.Where(r => !used.Contains(r) && r.Ingredient != null).ToList();
+        var wanted = Stem(parsedName);
+
+        string[] WordsOf(RecipeIngredientDto r) =>
+            System.Text.RegularExpressions.Regex.Matches(r.Ingredient!.IngredientName.ToLowerInvariant(), @"[a-z]+")
+                .Select(m => Stem(m.Value)).ToArray();
+
+        return candidates.FirstOrDefault(r => string.Equals(r.Ingredient!.IngredientName, parsedName, StringComparison.OrdinalIgnoreCase))
+            ?? candidates.FirstOrDefault(r => WordsOf(r).LastOrDefault() == wanted)
+            ?? candidates.FirstOrDefault(r => WordsOf(r).Contains(wanted));
+    }
+
+    private static string Stem(string word)
+    {
+        var w = word.Trim().ToLowerInvariant();
+        if (w.EndsWith("ies") && w.Length > 4) return w[..^3] + "y";
+        if (w.EndsWith("oes") && w.Length > 4) return w[..^2];
+        if (w.EndsWith("s") && !w.EndsWith("ss") && w.Length > 3) return w[..^1];
+        return w;
     }
     private void AddCustomIngredient()
     {

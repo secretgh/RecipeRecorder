@@ -154,3 +154,88 @@ GET `api/ingredients`. Returns all ingredient DTOs ordered by name.
 POST `api/ingredients/consolidate` with a `ConsolidateIngredientsRequest` body (`{ KeepId, MergeIds }`). Returns `true` if the response is successful.  
 **API endpoint:** `RecipesController.ConsolidateIngredients()`  
 **Called by:** `IngredientRegistry.razor` on consolidation confirmation
+
+
+---
+
+## IRecipeBookService
+**File:** `Application/Interfaces/IRecipeBookService.cs`  
+**Namespace:** `RecipeRecorder.Application.Interfaces`
+
+The contract for recipe books (see [recipe-books.md](./recipe-books.md)). Kept separate from `IRecipeService` so the recipe service does not keep growing.
+
+| Method | Returns | Description |
+|---|---|---|
+| `GetAllAsync()` | `Task<List<RecipeBookDto>>` | All books ordered by name, each with resolved `RecipeIds` |
+| `GetByIdAsync(int id)` | `Task<RecipeBookDto?>` | One book, or null |
+| `CreateAsync(RecipeBookDto dto)` | `Task<RecipeBookDto>` | Create a book. Server side throws `ArgumentException` for invalid input |
+| `UpdateAsync(int id, RecipeBookDto dto)` | `Task<bool>` | Replace details, tag rules, manual picks and blacklist. `false` if not found |
+| `DeleteAsync(int id)` | `Task<bool>` | Delete the book only. `false` if not found |
+| `AddRecipeAsync(int bookId, int recipeId)` | `Task<bool>` | Manual pick; lifts a blacklist entry. `false` if the book or recipe is missing |
+| `RemoveRecipeAsync(int bookId, int recipeId)` | `Task<bool>` | Remove a recipe (blacklists it when a live tag rule matches). `false` if the book or recipe is missing |
+
+**Implemented by:** `RecipeBookAPIService` (server, registered in `API/Program.cs`) and `RecipeBookAppService` (client, registered in `Web/Program.cs` and `Maui/MauiProgram.cs`).
+
+---
+
+## RecipeBookAPIService _(server-side)_
+**File:** `Application/Services/RecipeBookAPIService.cs`  
+**Implements:** `IRecipeBookService`  
+**Dependencies:** `IRecipeBookRepo`, `IRecipeRepo`
+
+- **Reads** load the books, then call `IRecipeRepo.GetTagsByRecipeAsync()` once and let `RecipeBook.ResolveRecipeIds()` work out membership. `MapToDto` fills `Tags`, `IncludedRecipeIds`, `ExcludedRecipeIds` and `RecipeIds`.
+- **`CreateAsync` / `UpdateAsync`** apply details through the domain entity, then `ApplyRulesAsync`: set tags, set the live and any/all flags, replace manual picks and blacklist, and when `UseLiveTagRules` is false call `FreezeTagRules` so the matching recipes become manual picks and the tags are dropped. Domain validation errors surface as `ArgumentException`, which `RecipeBooksController` turns into HTTP 400.
+- **`AddRecipeAsync`** checks that the recipe exists, then calls `RecipeBook.IncludeRecipe`.
+- **`RemoveRecipeAsync`** decides whether a live tag rule matches the recipe and calls `RecipeBook.RemoveRecipe`, which blacklists or deletes the entry.
+
+## RecipeBookAppService _(client-side)_
+**File:** `Application/Services/RecipeBookAppService.cs`  
+**Implements:** `IRecipeBookService`  
+**Dependencies:** `HttpClient`, `IApiSettings`
+
+Calls `api/recipebooks` over HTTP. Like `RecipeAppService` it builds each URL from `IApiSettings.GetBaseAddressAsync()` and sends the Dev Tunnels skip header. A 400 response on create or update is thrown as an `InvalidOperationException` carrying the API's message so the editor can show it. `GetByIdAsync` returns null on 404.
+
+
+---
+
+## ISyncService and sync models
+**Files:** `Application/Sync/ISyncService.cs`, `Application/Sync/SyncModels.cs`  
+**Namespace:** `RecipeRecorder.Application.Sync`
+
+The contract the Sync page uses. Only the MAUI host registers an implementation (`RecipeRecorder.Local.SyncService`). Pages ask for it with `IServiceProvider.GetService(typeof(ISyncService))` so shared pages work in the web app, where it is null. Full behavior is in [phone-database-and-sync.md](./phone-database-and-sync.md).
+
+| Method | Description |
+|---|---|
+| `GetOverviewAsync()` | Phone and server rows with a `SyncStatus`. Never throws; a server failure is in `SyncOverview.ServerError` |
+| `DownloadRecipesAsync` / `UploadRecipesAsync` | Copy recipes by server id / phone id. Items needing a decision come back as `RecipeConflict`s |
+| `DownloadBooksAsync` / `UploadBooksAsync` | Same for books, including the recipes they depend on |
+| `DeleteServerRecipeAsync` / `DeleteServerBookAsync` | Delete on the server only |
+| `ResolveRecipeConflictAsync` / `ResolveBookConflictAsync` | Apply a `ConflictResolution` (UseLocal, UseServer, Merge, RenameLocal, RenameServer, Skip) |
+| `GetRecipeIdentityAsync(localId)` | Linked server id and whether the recipe was created on the phone |
+
+`LocalIds.Start` (1,000,000,000) is the first id used for items created on the phone. `SyncResult` carries counts, messages, errors and conflicts. Download and upload methods report failures (including an unreachable server) in `SyncResult.Errors` instead of throwing.
+
+### RecipeAPIService.UpdateAsync change
+Ingredient lines now go through `IIngredientRepo.GetOrCreateAsync` instead of creating a new `Ingredient` per line, so updating a recipe that uses an existing ingredient no longer collides with the unique normalized-name index.
+
+### Local implementations (MAUI)
+`RecipeRecorder.Local` provides `LocalRecipeService : IRecipeService` and `LocalRecipeBookService : IRecipeBookService`. They run `RecipeAPIService` and `RecipeBookAPIService` on the phone database, each call in its own DI scope. `LocalRecipeService.ImportFromUrlAsync` uses `IRecipeImportService` on the phone. Deleting a phone recipe or book also removes its sync link.
+
+
+---
+
+## Photo import contracts and parser
+**Files:** `Application/Interfaces/IPhotoTextRecognizer.cs`, `Application/Services/RecipeTextParser.cs`
+
+- `IPhotoTextRecognizer.RecognizeAsync(byte[] image, string? contentType, CancellationToken)` returns a `PhotoTextResult` (text or error) and never throws. Implemented per host: ML Kit (Android), Windows OCR (Windows), Tesseract.js in the browser (web).
+- `IPhotoCapture` (MAUI only): `IsCameraAvailable`, `TakePhotoAsync()`, `PickPhotosAsync()`.
+- `RecipeTextParser.Parse(name, text)` and `GuessTitle(text)` turn plain text into a `RecipeDto`. Used by `RecipeImport.razor`.
+- `RecipeImportService.ParseIngredientLine` is now `public static`.
+
+See [photo-import.md](./photo-import.md).
+
+`StepIngredientMarker.Mark(text, ingredientNames)` adds `#` to ingredient mentions in step text. `OcrLayout.ToText(lines)` turns OCR lines with heights into text with `# ` and `## ` hints. `RecipeTextParser` reads those hints and marks ingredients in the steps it produces.
+
+`OcrCleanup.Fix(text)` repairs certain OCR slips (hyphenated line breaks, ligatures, `l`/`O` for digits). `RecipeWordChecker.Check(text, extraWords)` suggests corrections (`WordSuggestion`: word, replacement, reason) for cut-short or misread words, using `CookingVocabulary` and the user's ingredient names. `RecipeWordChecker.Apply` replaces a word everywhere in a text. See [photo-import.md](./photo-import.md).
+
+`RecipeScore` (`Application/Services/RecipeScore.cs`) calculates the recipe score, the kitchen score, tiers and levels shown on the Home page and recipe view. See [recipe-score.md](./recipe-score.md).

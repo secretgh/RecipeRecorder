@@ -1,4 +1,4 @@
-﻿@using RecipeRecorder.Shared.Classes
+@using RecipeRecorder.Shared.Classes
 @using RecipeRecorder.Shared.DTOs
 @using RecipeRecorder.SharedComponents.Components.RecipeCreationWizard.SectionEditor
 @* RecipeSectionEditor.razor *@
@@ -86,7 +86,7 @@
                 }
                 else if (selectedSection == "steps")
                 {
-                    <StepsSectionEditor WizardSteps="@RecipeData.WizardSteps" WizardStepsChanged="@OnWizardStepsChanged" />
+                    <StepsSectionEditor WizardSteps="@RecipeData.WizardSteps" WizardStepsChanged="@OnWizardStepsChanged" KnownIngredients="@KnownIngredientNames()" />
                 }
                 else if (selectedSection == "ingredients")
                 {
@@ -113,6 +113,9 @@
     private void UpdateParsedIngredients()    {
         allParsedIngredients = RecipeData.WizardSteps.SelectMany(s => s.ParsedData?.Ingredients ?? new List<string>()).Distinct().ToList();    
     }    
+
+    private List<string> KnownIngredientNames() => RecipeData.Recipe.Ingredients
+        .Select(i => i.Ingredient?.IngredientName ?? string.Empty).Where(n => n.Length > 0).ToList();
 
     private void SelectSection(string section)    {
         selectedSection = section;

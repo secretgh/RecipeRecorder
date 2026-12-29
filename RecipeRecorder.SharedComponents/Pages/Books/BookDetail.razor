@@ -1,0 +1,381 @@
+@page "/books/{Id:int}"
+@using RecipeRecorder.Application.Interfaces
+@using RecipeRecorder.Shared.DTOs
+@using RecipeRecorder.SharedComponents.Components.Books
+@inject IRecipeBookService bookService
+@inject IRecipeService recipeService
+@inject NavigationManager nav
+
+<PageTitle>@(book?.Name ?? "Recipe Book")</PageTitle>
+
+@* -- Remove recipe confirmation -- *@
+@if (recipeToRemove != null && book != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background:rgba(0,0,0,.5)">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-dash-circle me-2"></i>Remove from book</h5>
+                    <button type="button" class="btn-close" @onclick="() => recipeToRemove = null" disabled="@isBusy"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Remove <strong>@recipeToRemove.RecipeName</strong> from <strong>@book.Name</strong>?</p>
+                    @if (book.UseLiveTagRules && RecipeMatchesBookTags(recipeToRemove))
+                    {
+                        <p class="small text-muted mb-0">
+                            This recipe matches the book's tag rules, so it is added to the book's blacklist
+                            to keep it out. You can restore it from Edit.
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="small text-muted mb-0">The recipe itself is not deleted.</p>
+                    }
+                    @if (actionError != null)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0">@actionError</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" @onclick="() => recipeToRemove = null" disabled="@isBusy">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmRemove" disabled="@isBusy">Remove</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* -- Delete book confirmation -- *@
+@if (showDeleteModal && book != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background:rgba(0,0,0,.5)">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-trash me-2"></i>Delete Book</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showDeleteModal = false" disabled="@isBusy"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Delete the book <strong>@book.Name</strong>?</p>
+                    <p class="small text-muted mb-0">Only the book is deleted. Its recipes stay in your recipe list.</p>
+                    @if (actionError != null)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0">@actionError</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" @onclick="() => showDeleteModal = false" disabled="@isBusy">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete" disabled="@isBusy">Delete Book</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="d-flex justify-content-center mt-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+    </div>
+}
+else if (loadError != null)
+{
+    <div class="container mt-4">
+        <div class="alert alert-danger"><i class="bi bi-exclamation-triangle me-2"></i>@loadError</div>
+        <a href="/books" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Back to Recipe Books</a>
+    </div>
+}
+else if (book == null)
+{
+    <div class="container mt-4">
+        <div class="alert alert-warning">Recipe book not found.</div>
+        <a href="/books" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Back to Recipe Books</a>
+    </div>
+}
+else
+{
+    var members = MemberRecipes();
+
+    <div class="container mt-4 book-detail">
+
+        <a href="/books" class="text-muted small text-decoration-none">
+            <i class="bi bi-arrow-left me-1"></i>Recipe Books
+        </a>
+
+        @* Cover *@
+        <div class="rounded p-3 p-md-4 mt-2 mb-3" style="background:@book.CoverColor;color:@BookCover.TextColor(book.CoverColor)">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <h2 class="mb-1 text-break">@book.Name</h2>
+                    @if (!string.IsNullOrWhiteSpace(book.Description))
+                    {
+                        <p class="mb-1">@book.Description</p>
+                    }
+                    <p class="small mb-0">@members.Count recipe@(members.Count == 1 ? "" : "s")</p>
+                </div>
+                <div class="d-flex gap-2 flex-shrink-0">
+                    <a href="/books/@book.Id/edit" class="btn btn-light btn-sm"><i class="bi bi-pencil me-1"></i><span class="d-none d-sm-inline">Edit</span></a>
+                    <button class="btn btn-light btn-sm text-danger" @onclick="OpenDelete"><i class="bi bi-trash me-1"></i><span class="d-none d-sm-inline">Delete</span></button>
+                </div>
+            </div>
+        </div>
+
+        @* Rule summary *@
+        <div class="small text-muted mb-3">
+            @if (book.UseLiveTagRules && book.Tags.Any())
+            {
+                <span>
+                    <i class="bi bi-funnel me-1"></i>Live tag rule: recipes with @(book.RequireAllTags ? "all" : "any") of
+                    @foreach (var tag in book.Tags)
+                    {
+                        <span class="badge rounded-pill bg-secondary me-1">@tag</span>
+                    }
+                </span>
+            }
+            else
+            {
+                <span><i class="bi bi-hand-index me-1"></i>No live tag rule. Recipes in this book were picked by hand.</span>
+            }
+            @if (book.ExcludedRecipeIds.Any())
+            {
+                <span class="ms-2"><i class="bi bi-slash-circle me-1"></i>@book.ExcludedRecipeIds.Count blacklisted</span>
+            }
+        </div>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <button class="btn btn-outline-primary btn-sm" @onclick="ToggleAddPanel">
+                <i class="bi bi-plus-circle me-1"></i>@(showAddPanel ? "Hide recipe picker" : "Add recipes")
+            </button>
+            @if (members.Count > 6)
+            {
+                <div class="input-group" style="max-width: 300px;">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control form-control-sm" placeholder="Filter recipes..."
+                           @bind="filterText" @bind:event="oninput" />
+                </div>
+            }
+        </div>
+
+        @if (showAddPanel)
+        {
+            var candidates = AddCandidates();
+            <div class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <input type="text" class="form-control form-control-sm mb-2" placeholder="Search recipes to add..."
+                           @bind="addFilter" @bind:event="oninput" />
+                    @if (!candidates.Any())
+                    {
+                        <div class="text-muted small">No other recipes to add.</div>
+                    }
+                    else
+                    {
+                        <ul class="list-group list-group-flush" style="max-height:260px;overflow-y:auto;">
+                            @foreach (var r in candidates)
+                            {
+                                <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                                    <span class="text-truncate">
+                                        @r.RecipeName
+                                        @if (book.ExcludedRecipeIds.Contains(r.Id))
+                                        {
+                                            <span class="badge bg-danger ms-1">Blacklisted</span>
+                                        }
+                                    </span>
+                                    <button class="btn btn-outline-primary btn-sm flex-shrink-0" disabled="@isBusy" @onclick="() => AddRecipe(r)">
+                                        <i class="bi bi-plus-lg me-1"></i>Add
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (actionError != null)
+                    {
+                        <div class="alert alert-danger mt-2 mb-0 py-1 small">@actionError</div>
+                    }
+                </div>
+            </div>
+        }
+
+        @if (!members.Any())
+        {
+            <div class="alert alert-info">
+                This book has no recipes yet. Use <strong>Add recipes</strong>, or
+                <a href="/books/@book.Id/edit">edit the book</a> to set tag rules.
+            </div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var recipe in FilteredMembers(members))
+                {
+                    <div class="col-sm-6 col-lg-4">
+                        <div class="card shadow-sm h-100" style="cursor:pointer" @onclick="@(() => nav.NavigateTo($"/recipes/{recipe.Id}"))">
+                            <div class="card-body">
+                                <h5 class="card-title mb-2">@recipe.RecipeName</h5>
+                                @if (!string.IsNullOrWhiteSpace(recipe.RecipeDesc))
+                                {
+                                    <p class="card-text text-muted small">
+                                        @(recipe.RecipeDesc.Length > 100 ? recipe.RecipeDesc[..100] + "..." : recipe.RecipeDesc)
+                                    </p>
+                                }
+                                <div class="mt-auto pt-2">
+                                    @foreach (var tag in recipe.Tags.Take(4))
+                                    {
+                                        <span class="badge rounded-pill bg-secondary me-1">@tag.Tag</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="card-footer bg-transparent d-flex justify-content-between align-items-center small text-muted">
+                                <span><i class="bi bi-list-ol me-1"></i>@recipe.Steps.Count step@(recipe.Steps.Count == 1 ? "" : "s")</span>
+                                <button class="btn btn-outline-danger btn-sm" title="Remove from book"
+                                        @onclick="() => recipeToRemove = recipe" @onclick:stopPropagation="true">
+                                    <i class="bi bi-dash-circle me-1"></i>Remove
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private RecipeBookDto? book;
+    private List<RecipeDto> recipes = new();
+    private bool isLoading = true;
+    private bool isBusy;
+    private string? loadError;
+    private string? actionError;
+    private string filterText = string.Empty;
+    private string addFilter = string.Empty;
+    private bool showAddPanel;
+    private bool showDeleteModal;
+    private RecipeDto? recipeToRemove;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await Reload();
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load the book: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task Reload()
+    {
+        book = await bookService.GetByIdAsync(Id);
+        recipes = await recipeService.GetAllAsync();
+    }
+
+    private List<RecipeDto> MemberRecipes()
+    {
+        var ids = book?.RecipeIds.ToHashSet() ?? new HashSet<int>();
+        return recipes.Where(r => ids.Contains(r.Id))
+                      .OrderBy(r => r.RecipeName, StringComparer.OrdinalIgnoreCase)
+                      .ToList();
+    }
+
+    private IEnumerable<RecipeDto> FilteredMembers(List<RecipeDto> members)
+    {
+        if (string.IsNullOrWhiteSpace(filterText)) return members;
+        return members.Where(r => r.RecipeName.Contains(filterText, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private List<RecipeDto> AddCandidates()
+    {
+        var ids = book?.RecipeIds.ToHashSet() ?? new HashSet<int>();
+        var q = recipes.Where(r => !ids.Contains(r.Id));
+        if (!string.IsNullOrWhiteSpace(addFilter))
+            q = q.Where(r => r.RecipeName.Contains(addFilter, StringComparison.OrdinalIgnoreCase));
+        return q.OrderBy(r => r.RecipeName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private bool RecipeMatchesBookTags(RecipeDto recipe) =>
+        book != null && BookCover.MatchesTags(recipe, book.Tags, book.RequireAllTags);
+
+    private void ToggleAddPanel()
+    {
+        showAddPanel = !showAddPanel;
+        actionError = null;
+        addFilter = string.Empty;
+    }
+
+    private async Task AddRecipe(RecipeDto recipe)
+    {
+        isBusy = true;
+        actionError = null;
+        try
+        {
+            if (await bookService.AddRecipeAsync(Id, recipe.Id)) await Reload();
+            else actionError = "The recipe could not be added.";
+        }
+        catch (Exception ex)
+        {
+            actionError = $"Could not reach the API: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task ConfirmRemove()
+    {
+        if (recipeToRemove == null) return;
+        isBusy = true;
+        actionError = null;
+        try
+        {
+            if (await bookService.RemoveRecipeAsync(Id, recipeToRemove.Id))
+            {
+                recipeToRemove = null;
+                await Reload();
+            }
+            else actionError = "The recipe could not be removed.";
+        }
+        catch (Exception ex)
+        {
+            actionError = $"Could not reach the API: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private void OpenDelete()
+    {
+        actionError = null;
+        showDeleteModal = true;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        isBusy = true;
+        actionError = null;
+        try
+        {
+            if (await bookService.DeleteAsync(Id)) nav.NavigateTo("/books");
+            else actionError = "The book could not be deleted. It may already have been removed.";
+        }
+        catch (Exception ex)
+        {
+            actionError = $"Could not reach the API: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+}
